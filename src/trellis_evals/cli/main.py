@@ -11,8 +11,15 @@ from typing import Annotated, Any, TypeVar
 
 import typer
 
+from trellis_evals.application.compare_runs import CompareRuns, RunLocation
 from trellis_evals.application.run_evaluation import RunRequest
-from trellis_evals.cli.console import RichProgress, console, err_console, summary_table
+from trellis_evals.cli.console import (
+    RichProgress,
+    comparison_table,
+    console,
+    err_console,
+    summary_table,
+)
 from trellis_evals.config import load_config
 from trellis_evals.container import Container
 from trellis_evals.domain.errors import TrellisError
@@ -131,6 +138,40 @@ def report(run_dir: Path, config: ConfigOpt = None) -> None:
             written = container.generate_report(base_dir).execute(run_id)
             console.print(summary_table(container.generate_report(base_dir).build(run_id).summary))
         console.print(f"Wrote {', '.join(written)} to {run_dir}")
+
+    run_async(go())
+
+
+@app.command()
+@handle_errors
+def compare(
+    run_a: Annotated[Path, typer.Argument(help="Baseline run directory.")],
+    run_b: Annotated[Path, typer.Argument(help="Candidate run directory.")],
+    max_drop: Annotated[float, typer.Option(min=0, max=1, help="Allowed pass-rate drop.")] = 0.02,
+    config: ConfigOpt = None,
+) -> None:
+    """Compare two runs; exit 1 if any pass rate dropped by more than --max-drop."""
+
+    async def go() -> None:
+        async with Container(load_config(config), no_judge=True) as container:
+            (base_a, id_a), (base_b, id_b) = split_run_dir(run_a), split_run_dir(run_b)
+            result = CompareRuns().execute(
+                RunLocation(container.result_store(base_a), id_a),
+                RunLocation(container.result_store(base_b), id_b),
+                max_drop,
+            )
+        for flip in result.newly_failing[:20]:
+            console.print(f"[red]▼[/] {flip.target}/{flip.case_id}: {flip.before} → {flip.after}")
+        for missing in result.missing_targets:
+            console.print(f"[yellow]![/] target {missing} missing from candidate run")
+        console.print(
+            f"{len(result.newly_failing)} newly failing, "
+            f"{len(result.newly_passing)} newly passing cases"
+        )
+        if result.has_regression:
+            console.print(comparison_table(result))
+            raise typer.Exit(EXIT_FAILURE)
+        console.print(f"[green]✓ No regression beyond {max_drop:.1%}[/]")
 
     run_async(go())
 
