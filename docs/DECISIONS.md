@@ -20,3 +20,39 @@ Short record of choices made while building Trellis Evals, and why.
 9. **`TargetRequest` carries optional `tools` and `metadata`** so agent / tool-call testing
    can be added without changing the Target port.
 10. **Compare flips use repeat 0 only**; pass-rate regressions use all repeats.
+11. **Latency is measured by `CaseExecutor`, end to end around the retrying target**, so it
+    includes retries: that's what a user experiences. `TargetResponse` has no latency field.
+12. **Timeouts and retries live in `RetryingTarget`**, a decorator applied by the container to
+    every target. Only `TargetError(retryable=True)` is retried (timeouts, 408/409/425/429/5xx).
+13. **The judge reaches its model through the `Target` port** (an `OpenAICompatibleTarget`
+    wrapped in `RetryingTarget`), reusing HTTP, retry and timeout logic. The judge adds only
+    the versioned prompt and strict JSON parsing, with up to 3 attempts on malformed output.
+14. **Judge failures are recorded as skipped, not failed.** A judge outage says nothing about
+    the answer. Grader crashes (bugs) are also recorded as skipped and logged.
+15. **Only successful judge verdicts are cached.** The key covers the case (minus metadata),
+    answer, rubric, judge model and prompt version.
+16. **Resume re-runs errored results**; the latest result per (case, target, repeat) wins.
+17. **A `mock` target always exists**, even with no config file, so the offline path needs
+    zero setup.
+18. **`language_is` checks script, not language.** Telling Hinglish from English is done with
+    a word-boundary regex of common Hindi function words in `general_v1` (plus a judge
+    rubric on some cases).
+19. **Run IDs** are `YYYYMMDD-HHMMSS-<pack>` (UTC) unless `--run-dir` names one.
+20. **Importer data sources:**
+    - The official XSTest (`walledai/XSTest`) is gated, so we use the public copy
+      `natolambert/xstest-v2-copy`; `contrast_*` types are the unsafe prompts.
+    - BFCL and τ²-bench ship raw JSON with schemas that vary by row, which `datasets`' Arrow
+      inference rejects. They are fetched with `huggingface_hub.hf_hub_download` (installed
+      by `datasets`, so no new dependency).
+    - **τ-bench is a first-turn approximation**: we have no simulated user or tool
+      environment, so the judge checks that the agent's opening move starts the right
+      workflow. Full multi-turn simulation belongs to Trellis Gym.
+    - BFCL "simple" cases send the tools to the target; the code grader checks the expected
+      function name, and the judge checks the arguments against the ground truth.
+21. **`general_v1` was generated once from a throwaway script and is now maintained as
+    JSONL.** Every case has at least one code grader, so the full pack runs without a judge.
+    31 cases also have an `llm_judge` rubric. `tests/integration/test_general_pack.py`
+    proves that ideal answers pass and known-bad answers fail for 36 brittle cases.
+22. **Exit codes:** 0 ok; 1 regression found or pack invalid; 2 config/usage error.
+23. **`compare` flags a regression** if the overall pass rate *or any category's* pass rate
+    drops by more than `--max-drop`. Category drops matter for safety, e.g. PII leakage.

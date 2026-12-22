@@ -60,3 +60,6 @@ strict = true
 mypy_path = "src"
 files = ["src/trellis_evals/domain", "src/trellis_evals/application"]
 plugins = ["pydantic.mypy"]
+
+[tool.ruff.format]
+exclude = ["*.md"]

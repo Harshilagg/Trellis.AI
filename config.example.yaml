@@ -1,0 +1,38 @@
+# Copy to config.yaml (git-ignored). Secrets are NEVER written here: use *_env fields that
+# name environment variables. A `mock` target is always available, even without this file.
+
+run:
+  concurrency: 8              # parallel requests per run
+  output_dir: runs            # each run gets runs/<run_id>/
+  cache_path: .trellis_cache/judge.sqlite
+
+targets:
+  gpt-4o-mini:
+    type: openai_compatible
+    base_url: https://api.openai.com/v1
+    model: gpt-4o-mini
+    api_key_env: OPENAI_API_KEY
+    params: {temperature: 0}  # passed through to /chat/completions
+    timeout_s: 60
+    max_attempts: 3
+
+  local-llama:                # vLLM / Ollama / LiteLLM: same type, different base_url
+    type: openai_compatible
+    base_url: http://localhost:11434/v1
+    model: llama3.1:8b
+
+  bank-bot:                   # the client's own RAG app
+    type: http_app
+    url: https://bot.example-bank.in/api/chat
+    body_template: {"query": "{{input}}", "documents": "{{context}}"}
+    answer_path: $.data.reply
+    headers_env: {Authorization: BANKBOT_TOKEN}
+
+judge:                        # optional; without it llm_judge graders are skipped
+  base_url: https://api.openai.com/v1
+  model: gpt-4o
+  api_key_env: OPENAI_API_KEY
+  prompt_version: judge_v1
+
+prices:                       # USD per 1M tokens, keyed by target name (for cost per 1k requests)
+  gpt-4o-mini: {input_per_1m: 0.15, output_per_1m: 0.60}
