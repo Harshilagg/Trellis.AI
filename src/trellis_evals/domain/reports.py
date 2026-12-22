@@ -1,0 +1,141 @@
+"""Immutable models describing runs and their aggregated outcomes."""
+
+from __future__ import annotations
+
+from datetime import datetime
+
+from pydantic import Field
+
+from trellis_evals.domain.models import CaseResult, Frozen, JudgeIdentity
+
+
+class RunManifest(Frozen):
+    """What was run: pack, targets, repeats, judge. Written before any case runs."""
+
+    run_id: str
+    pack_name: str
+    pack_ref: str
+    targets: list[str]
+    repeats: int = Field(ge=1)
+    created_at: datetime
+    judge: JudgeIdentity | None = None
+
+
+class Stats(Frozen):
+    """Pass/fail/skip counts for a group of case results."""
+
+    total: int = 0
+    passed: int = 0
+    failed: int = 0
+    skipped: int = 0
+    errors: int = 0
+
+    @property
+    def decided(self) -> int:
+        """Results with a pass/fail verdict (errors count as failures)."""
+        return self.passed + self.failed + self.errors
+
+    @property
+    def pass_rate(self) -> float | None:
+        """Passed / decided, or None if nothing was decided."""
+        return self.passed / self.decided if self.decided else None
+
+
+class TargetSummary(Frozen):
+    """Aggregated metrics for one target in a run."""
+
+    target: str
+    overall: Stats
+    by_category: dict[str, Stats]
+    by_grader: dict[str, Stats]
+    latency_p50_ms: float | None = None
+    latency_p95_ms: float | None = None
+    total_cost_usd: float | None = None
+    cost_per_1k_requests_usd: float | None = None
+    input_tokens: int = 0
+    output_tokens: int = 0
+    consistency: float | None = None
+
+
+class RunSummary(Frozen):
+    """Top-level summary of a run, one TargetSummary per target."""
+
+    run_id: str
+    pack_name: str
+    created_at: datetime
+    repeats: int
+    targets: list[TargetSummary]
+
+    def for_target(self, name: str) -> TargetSummary | None:
+        """Find the summary for a target by name."""
+        return next((t for t in self.targets if t.target == name), None)
+
+
+class RunReport(Frozen):
+    """Everything a reporter needs to render a run."""
+
+    manifest: RunManifest
+    summary: RunSummary
+    results: list[CaseResult]
+    case_inputs: dict[str, str] = Field(default_factory=dict)
+    case_contexts: dict[str, list[str]] = Field(default_factory=dict)
+
+
+class RenderedReport(Frozen):
+    """Output of a reporter: a filename and its text content."""
+
+    filename: str
+    content: str
+
+
+class Regression(Frozen):
+    """A metric that dropped by more than the allowed threshold between two runs."""
+
+    target: str
+    scope: str  # "overall" or "category:<name>"
+    before: float
+    after: float
+
+    @property
+    def drop(self) -> float:
+        """How much the pass rate fell (positive = worse)."""
+        return self.before - self.after
+
+
+class CaseFlip(Frozen):
+    """A case whose verdict changed between two runs."""
+
+    case_id: str
+    target: str
+    before: str
+    after: str
+
+
+class ComparisonResult(Frozen):
+    """Result of comparing a baseline run with a candidate run."""
+
+    baseline_run: str
+    candidate_run: str
+    max_drop: float
+    regressions: list[Regression]
+    newly_failing: list[CaseFlip]
+    newly_passing: list[CaseFlip]
+    missing_targets: list[str]
+
+    @property
+    def has_regression(self) -> bool:
+        """True if any pass rate dropped beyond max_drop."""
+        return bool(self.regressions)
+
+
+class AgreementStats(Frozen):
+    """Judge-vs-human agreement for calibration."""
+
+    n: int
+    agreement: float | None
+    cohens_kappa: float | None
+    true_positive: int
+    true_negative: int
+    false_positive: int  # judge passed, human failed
+    false_negative: int  # judge failed, human passed
+    unmatched_labels: int
