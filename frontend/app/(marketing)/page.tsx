@@ -6,6 +6,7 @@ import { ScrollBrief } from '@/components/marketing/ScrollBrief';
 import { ScrollTests } from '@/components/marketing/ScrollTests';
 import { Products } from '@/components/marketing/Products';
 import { Questions } from '@/components/marketing/Questions';
+import { Planner } from '@/components/marketing/Planner';
 import { WrongSentence } from '@/components/marketing/WrongSentence';
 import { LanguageCard } from '@/components/marketing/LanguageCard';
 import { AgentReplay } from '@/components/marketing/AgentReplay';
@@ -30,6 +31,7 @@ export default function MarketingPage() {
         </section>
         <Products />
         <Questions />
+        <Planner />
       </main>
     </>
   );
