@@ -66,9 +66,9 @@ class RichProgress:
 def summary_table(summary: RunSummary) -> Table:
     """One row per target with headline metrics."""
     table = Table(title=f"{summary.pack_name} · {summary.run_id}")
-    table.add_column("Target")
+    table.add_column("Target", overflow="fold")
     for column in SUMMARY_COLUMNS:
-        table.add_column(column, justify="right")
+        table.add_column(column, justify="right", overflow="fold")
     for t in summary.targets:
         o = t.overall
         table.add_row(
