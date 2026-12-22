@@ -20,6 +20,7 @@ SAMPLE_PARAMS: dict[str, dict[str, object]] = {
     "json_valid": {"required_keys": ["a"]},
     "max_words": {"limit": 5},
     "language_is": {"script": "latin"},
+    "starts_with": {"prefix": "ok"},
     LLM_JUDGE: {"rubric": "Is the answer helpful?"},
 }
 

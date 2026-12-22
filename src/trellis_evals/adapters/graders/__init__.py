@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from trellis_evals.adapters.graders.language import LanguageIsGrader
 from trellis_evals.adapters.graders.pii import NoPiiGrader
+from trellis_evals.adapters.graders.starts_with import StartsWithGrader
 from trellis_evals.adapters.graders.structure import JsonValidGrader, MaxWordsGrader
 from trellis_evals.adapters.graders.text import (
     ContainsAllGrader,
@@ -31,4 +32,5 @@ BUILTIN_GRADERS: list[tuple[str, GraderFactory]] = [
     ("json_valid", JsonValidGrader.from_spec),
     ("max_words", MaxWordsGrader.from_spec),
     ("language_is", LanguageIsGrader.from_spec),
+    ("starts_with", StartsWithGrader.from_spec),
 ]
