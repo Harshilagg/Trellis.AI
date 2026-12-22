@@ -4,6 +4,7 @@ import { Nav } from '@/components/marketing/Nav';
 import { Hero } from '@/components/marketing/Hero';
 import { ScrollBrief } from '@/components/marketing/ScrollBrief';
 import { ScrollTests } from '@/components/marketing/ScrollTests';
+import { Products } from '@/components/marketing/Products';
 import { WrongSentence } from '@/components/marketing/WrongSentence';
 import { LanguageCard } from '@/components/marketing/LanguageCard';
 import { AgentReplay } from '@/components/marketing/AgentReplay';
@@ -26,6 +27,7 @@ export default function MarketingPage() {
             <AgentReplay />
           </div>
         </section>
+        <Products />
       </main>
     </>
   );
