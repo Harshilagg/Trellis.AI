@@ -12,6 +12,7 @@ import httpx
 from trellis_evals.adapters.graders import BUILTIN_GRADERS, LLM_JUDGE
 from trellis_evals.adapters.graders.llm_judge import llm_judge_factory
 from trellis_evals.adapters.judges.openai_judge import OpenAIJudge
+from trellis_evals.adapters.reporting import BUILTIN_REPORTERS
 from trellis_evals.adapters.storage.jsonl_pack_repository import JsonlPackRepository
 from trellis_evals.adapters.storage.jsonl_result_store import JsonlResultStore
 from trellis_evals.adapters.storage.sqlite_cache import SqliteCache
@@ -23,6 +24,7 @@ from trellis_evals.adapters.targets.openai_compatible import OpenAICompatibleTar
 from trellis_evals.adapters.targets.retry import RetryingTarget
 from trellis_evals.application.caching_judge import CachingJudge
 from trellis_evals.application.case_executor import CaseExecutor
+from trellis_evals.application.generate_report import GenerateReport
 from trellis_evals.application.run_evaluation import RunEvaluation
 from trellis_evals.application.validate_pack import ValidatePack
 from trellis_evals.config import AppConfig
@@ -152,3 +154,8 @@ class Container:
             concurrency=concurrency or self.config.run.concurrency,
             judge_identity=judge.identity if judge else None,
         )
+
+    def generate_report(self, base_dir: Path | None = None) -> GenerateReport:
+        """GenerateReport wired with every built-in reporter."""
+        reporters = [build() for _, build in BUILTIN_REPORTERS]
+        return GenerateReport(self.result_store(base_dir), JsonlPackRepository(), reporters)

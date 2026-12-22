@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trellis Evals · {{ manifest.pack_name }}</title>
+<style>
+  :root {
+    --bg: #f7f7f5; --surface: #ffffff; --text: #1d1d1b; --muted: #6b6b66; --border: #e3e3de;
+    --accent: #2f6b4f; --good-bg: #e3f2e8; --good-fg: #1f5c3a; --warn-bg: #fbf0d9;
+    --warn-fg: #7a5410; --bad-bg: #fbe3e1; --bad-fg: #8a2a22; --na-bg: #efefec; --code-bg: #f2f2ef;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #151614; --surface: #1d1f1c; --text: #ecece8; --muted: #a2a29b; --border: #30322e;
+      --accent: #7cc49d; --good-bg: #1d3a2a; --good-fg: #9be0b8; --warn-bg: #3b3018;
+      --warn-fg: #f0cd85; --bad-bg: #43201d; --bad-fg: #f3a69f; --na-bg: #262825; --code-bg: #262825;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Devanagari", sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; padding: 32px 16px 64px; }
+  h1 { font-size: 26px; margin: 0 0 4px; letter-spacing: -0.01em; }
+  h2 { font-size: 18px; margin: 40px 0 12px; }
+  .meta { color: var(--muted); margin: 0; }
+  .meta code { background: var(--code-bg); padding: 1px 6px; border-radius: 4px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-top: 24px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+  .card h3 { margin: 0 0 8px; font-size: 15px; font-weight: 600; }
+  .big { font-size: 34px; font-weight: 650; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .bar { height: 6px; background: var(--na-bg); border-radius: 3px; overflow: hidden; margin: 6px 0 12px; }
+  .bar span { display: block; height: 100%; background: var(--accent); }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0; font-size: 13px; }
+  dt { color: var(--muted); } dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+  .scroll { overflow-x: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { padding: 8px 12px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  th { font-weight: 600; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  tr:last-child td { border-bottom: 0; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .cell { display: inline-block; min-width: 88px; padding: 2px 8px; border-radius: 6px; text-align: center; font-variant-numeric: tabular-nums; }
+  .cell small { opacity: .75; }
+  .good { background: var(--good-bg); color: var(--good-fg); }
+  .warn { background: var(--warn-bg); color: var(--warn-fg); }
+  .bad { background: var(--bad-bg); color: var(--bad-fg); }
+  .na { background: var(--na-bg); color: var(--muted); }
+  .toolbar { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+  .toolbar input, .toolbar select { font: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border);
+                    background: var(--surface); color: var(--text); min-width: 0; }
+  .toolbar input { flex: 1 1 240px; }
+  details { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; margin-bottom: 8px; }
+  summary { cursor: pointer; padding: 10px 14px; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+  summary .id { font-weight: 600; } summary .reason { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+  .tag { font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--na-bg); color: var(--muted); }
+  .body { padding: 0 14px 14px; }
+  .body h4 { margin: 12px 0 4px; font-size: 12px; text-transform: uppercase; color: var(--muted); letter-spacing: .04em; }
+  pre { margin: 0; padding: 10px; background: var(--code-bg); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+  ul.graders { margin: 0; padding-left: 18px; font-size: 14px; }
+  .empty { color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>{{ manifest.pack_name }}</h1>
+  <p class="meta">
+    Run <code>{{ manifest.run_id }}</code> · {{ manifest.created_at.strftime("%Y-%m-%d %H:%M UTC") }}
+    · {{ manifest.repeats }} repeat{{ "s" if manifest.repeats != 1 }}
+    · Judge: {{ (manifest.judge.model ~ " (" ~ manifest.judge.prompt_version ~ ")") if manifest.judge else "none" }}
+  </p>
+
+  <section class="cards">
+  {% for t in targets %}
+    <div class="card">
+      <h3>{{ t.target }}</h3>
+      <div class="big">{{ t.overall.pass_rate | pct }}</div>
+      <div class="bar"><span style="width: {{ ((t.overall.pass_rate or 0) * 100) | round(1) }}%"></span></div>
+      <dl>
+        <dt>Passed / decided</dt><dd>{{ counts(t.overall) }}</dd>
+        <dt>Failed · errors · skipped</dt><dd>{{ t.overall.failed }} · {{ t.overall.errors }} · {{ t.overall.skipped }}</dd>
+        <dt>Latency p50 / p95</dt><dd>{{ t.latency_p50_ms | ms }} / {{ t.latency_p95_ms | ms }}</dd>
+        <dt>Cost per 1,000 requests</dt><dd>{{ t.cost_per_1k_requests_usd | usd }}</dd>
+        <dt>Tokens in / out</dt><dd>{{ "{:,}".format(t.input_tokens) }} / {{ "{:,}".format(t.output_tokens) }}</dd>
+        <dt>Consistency</dt><dd>{{ t.consistency | pct }}</dd>
+      </dl>
+    </div>
+  {% endfor %}
+  </section>
+
+  <h2>Pass rate by category</h2>
+  <div class="scroll">
+    <table>
+      <thead><tr><th>Category</th>{% for t in targets %}<th>{{ t.target }}</th>{% endfor %}</tr></thead>
+      <tbody>
+      {% for name in categories %}
+        <tr><td>{{ name }}</td>
+        {% for t in targets %}
+          {% set s = category_stats(t, name) %}
+          <td>{% if s %}<span class="cell {{ heat(s.pass_rate) }}">{{ s.pass_rate | pct }} <small>{{ counts(s) }}</small></span>
+              {% else %}<span class="cell na">—</span>{% endif %}</td>
+        {% endfor %}
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <h2>Graders</h2>
+  <div class="scroll">
+    <table>
+      <thead><tr><th>Grader</th>{% for t in targets %}<th>{{ t.target }}</th>{% endfor %}</tr></thead>
+      <tbody>
+      {% set grader_names = [] %}
+      {% for t in targets %}{% for g in t.by_grader %}{% if g not in grader_names %}{% set _ = grader_names.append(g) %}{% endif %}{% endfor %}{% endfor %}
+      {% for g in grader_names | sort %}
+        <tr><td>{{ g }}</td>
+        {% for t in targets %}
+          {% set s = t.by_grader.get(g) %}
+          <td>{% if s %}<span class="cell {{ heat(s.pass_rate) }}">{{ s.pass_rate | pct }} <small>{{ counts(s) }}{% if s.skipped %} · {{ s.skipped }} skipped{% endif %}</small></span>
+              {% else %}<span class="cell na">—</span>{% endif %}</td>
+        {% endfor %}
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <h2>Failures ({{ failures | length }})</h2>
+  {% if failures %}
+  <div class="toolbar">
+    <input id="q" type="search" placeholder="Filter by case id, grader, reason, answer…" aria-label="Filter failures">
+    <select id="tgt" aria-label="Target"><option value="">All targets</option>
+      {% for t in targets %}<option>{{ t.target }}</option>{% endfor %}</select>
+  </div>
+  <div id="failures">
+  {% for f in failures %}
+    <details data-target="{{ f.target }}">
+      <summary>
+        <span class="id">{{ f.case_id }}{% if manifest.repeats > 1 %} #{{ f.repeat }}{% endif %}</span>
+        <span class="tag">{{ f.target }}</span><span class="tag">{{ f.category }}</span>
+        <span class="cell {{ 'bad' if f.verdict == 'failed' else 'warn' }}">{{ f.verdict }}</span>
+        <span class="reason">{{ f.failed[0][0] }}: {{ f.failed[0][1] }}</span>
+      </summary>
+      <div class="body">
+        <h4>Input</h4><pre>{{ f.input or "(input not available)" }}</pre>
+        {% if f.context %}<h4>Context</h4><pre>{% for c in f.context %}[{{ loop.index }}] {{ c }}{% if not loop.last %}
+
+{% endif %}{% endfor %}</pre>{% endif %}
+        <h4>Answer</h4><pre>{{ f.answer or "(no answer)" }}</pre>
+        <h4>Failed graders</h4>
+        <ul class="graders">{% for grader, reason in f.failed %}<li><strong>{{ grader }}</strong>: {{ reason }}</li>{% endfor %}</ul>
+      </div>
+    </details>
+  {% endfor %}
+  </div>
+  {% else %}
+  <p class="empty">No failures.</p>
+  {% endif %}
+</main>
+<script>
+  (function () {
+    var q = document.getElementById("q"), tgt = document.getElementById("tgt");
+    if (!q) return;
+    var items = Array.prototype.slice.call(document.querySelectorAll("#failures details"));
+    function apply() {
+      var needle = q.value.toLowerCase(), target = tgt.value;
+      items.forEach(function (el) {
+        var hit = (!needle || el.textContent.toLowerCase().indexOf(needle) !== -1) &&
+                  (!target || el.dataset.target === target);
+        el.style.display = hit ? "" : "none";
+      });
+    }
+    q.addEventListener("input", apply); tgt.addEventListener("change", apply);
+  })();
+</script>
+</body>
+</html>
