@@ -1,15 +1,16 @@
 import { HOW } from '@/content/site-content';
-import { Symbols } from '@/components/marketing/Symbols';
-import { Nav } from '@/components/marketing/Nav';
+import { AgentReplay } from '@/components/marketing/AgentReplay';
+import { Footer } from '@/components/marketing/Footer';
 import { Hero } from '@/components/marketing/Hero';
-import { ScrollBrief } from '@/components/marketing/ScrollBrief';
-import { ScrollTests } from '@/components/marketing/ScrollTests';
+import { LanguageCard } from '@/components/marketing/LanguageCard';
+import { Nav } from '@/components/marketing/Nav';
+import { Planner } from '@/components/marketing/Planner';
 import { Products } from '@/components/marketing/Products';
 import { Questions } from '@/components/marketing/Questions';
-import { Planner } from '@/components/marketing/Planner';
+import { ScrollBrief } from '@/components/marketing/ScrollBrief';
+import { ScrollTests } from '@/components/marketing/ScrollTests';
+import { Symbols } from '@/components/marketing/Symbols';
 import { WrongSentence } from '@/components/marketing/WrongSentence';
-import { LanguageCard } from '@/components/marketing/LanguageCard';
-import { AgentReplay } from '@/components/marketing/AgentReplay';
 
 export default function MarketingPage() {
   return (
@@ -33,6 +34,7 @@ export default function MarketingPage() {
         <Questions />
         <Planner />
       </main>
+      <Footer />
     </>
   );
 }
