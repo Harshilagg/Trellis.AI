@@ -1,0 +1,11 @@
+.next
+out
+node_modules
+test-results
+playwright-report
+styles/marketing.css
+styles/marketing.css
+lib/shader.ts
+test-results
+playwright-report
+package-lock.json
