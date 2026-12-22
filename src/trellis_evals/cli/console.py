@@ -12,6 +12,17 @@ from trellis_evals.domain.models import CaseResult
 from trellis_evals.domain.reports import AgreementStats, ComparisonResult, RunSummary
 
 console = Console()
+SUMMARY_COLUMNS = (
+    "Pass rate",
+    "Pass",
+    "Fail",
+    "Err",
+    "Skip",
+    "p50",
+    "p95",
+    "$/1k req",
+    "Consistency",
+)
 err_console = Console(stderr=True)
 
 
@@ -55,19 +66,9 @@ class RichProgress:
 def summary_table(summary: RunSummary) -> Table:
     """One row per target with headline metrics."""
     table = Table(title=f"{summary.pack_name} · {summary.run_id}")
-    for column in (
-        "Target",
-        "Pass rate",
-        "Pass",
-        "Fail",
-        "Err",
-        "Skip",
-        "p50",
-        "p95",
-        "$/1k req",
-        "Consistency",
-    ):
-        table.add_column(column, justify="left" if column == "Target" else "right")
+    table.add_column("Target")
+    for column in SUMMARY_COLUMNS:
+        table.add_column(column, justify="right")
     for t in summary.targets:
         o = t.overall
         table.add_row(

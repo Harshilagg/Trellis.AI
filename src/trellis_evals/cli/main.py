@@ -59,6 +59,25 @@ def split_run_dir(run_dir: Path) -> tuple[Path, str]:
     return resolved.parent, resolved.name
 
 
+def build_run_request(
+    pack: Path | None, targets: list[str], repeats: int, resume: bool, run_dir: Path | None
+) -> tuple[Path | None, RunRequest]:
+    """Check flag combinations and translate them into a RunRequest."""
+    if not resume and (pack is None or not targets):
+        raise typer.BadParameter("--pack and at least one --target are required")
+    if resume and run_dir is None:
+        raise typer.BadParameter("--resume needs --run-dir")
+    base_dir, run_id = split_run_dir(run_dir) if run_dir else (None, None)
+    request = RunRequest(
+        pack_ref=str(pack or ""),
+        target_names=tuple(targets),
+        repeats=repeats,
+        run_id=run_id,
+        resume=resume,
+    )
+    return base_dir, request
+
+
 @app.callback()
 def main(verbose: Annotated[bool, typer.Option("--verbose", "-v")] = False) -> None:
     """Configure logging for every command."""
@@ -101,18 +120,7 @@ def run(
     config: ConfigOpt = None,
 ) -> None:
     """Run a pack against one or more targets, then write all reports."""
-    if not resume and (pack is None or not target):
-        raise typer.BadParameter("--pack and at least one --target are required")
-    if resume and run_dir is None:
-        raise typer.BadParameter("--resume needs --run-dir")
-    base_dir, run_id = split_run_dir(run_dir) if run_dir else (None, None)
-    request = RunRequest(
-        pack_ref=str(pack or ""),
-        target_names=tuple(target or ()),
-        repeats=repeats,
-        run_id=run_id,
-        resume=resume,
-    )
+    base_dir, request = build_run_request(pack, target or [], repeats, resume, run_dir)
 
     async def go() -> None:
         async with Container(load_config(config), no_judge=no_judge) as container:
