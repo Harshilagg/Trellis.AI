@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import datetime
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 from trellis_evals.domain.models import (
     CaseResult,
@@ -26,6 +26,7 @@ from trellis_evals.domain.models import (
 from trellis_evals.domain.reports import RenderedReport, RunManifest, RunReport
 
 
+@runtime_checkable
 class Target(Protocol):
     """Sends one test input to a system under test and returns its answer."""
 
@@ -39,6 +40,7 @@ class Target(Protocol):
         ...
 
 
+@runtime_checkable
 class TokenCounter(Protocol):
     """Estimates tokens when a target does not report usage."""
 
@@ -47,6 +49,7 @@ class TokenCounter(Protocol):
         ...
 
 
+@runtime_checkable
 class CostEstimator(Protocol):
     """Turns token usage into an estimated USD cost for a target."""
 
@@ -55,6 +58,7 @@ class CostEstimator(Protocol):
         ...
 
 
+@runtime_checkable
 class Grader(Protocol):
     """Decides whether one answer passes one check."""
 
@@ -67,6 +71,7 @@ GraderFactory = Callable[[GraderSpec], Grader]
 """Builds a configured Grader from a GraderSpec (validating its params)."""
 
 
+@runtime_checkable
 class Judge(Protocol):
     """Asks an LLM to grade an answer against a rubric."""
 
@@ -80,6 +85,7 @@ class Judge(Protocol):
         ...
 
 
+@runtime_checkable
 class Cache(Protocol):
     """Key/value store for grade results (used for the judge cache)."""
 
@@ -92,6 +98,7 @@ class Cache(Protocol):
         ...
 
 
+@runtime_checkable
 class PackRepository(Protocol):
     """Loads and saves test packs."""
 
@@ -104,6 +111,7 @@ class PackRepository(Protocol):
         ...
 
 
+@runtime_checkable
 class ResultStore(Protocol):
     """Persists a run's results incrementally so runs can resume and be reported."""
 
@@ -128,6 +136,7 @@ class ResultStore(Protocol):
         ...
 
 
+@runtime_checkable
 class Reporter(Protocol):
     """Renders a run report into one output format. Pure: no I/O."""
 
@@ -136,6 +145,7 @@ class Reporter(Protocol):
         ...
 
 
+@runtime_checkable
 class LabelSource(Protocol):
     """Loads human pass/fail labels for judge calibration."""
 
@@ -144,6 +154,7 @@ class LabelSource(Protocol):
         ...
 
 
+@runtime_checkable
 class DatasetImporter(Protocol):
     """Samples cases from a public dataset and maps them to TestCases."""
 
@@ -157,6 +168,7 @@ class DatasetImporter(Protocol):
         ...
 
 
+@runtime_checkable
 class Clock(Protocol):
     """Wall and monotonic time, injectable for deterministic tests."""
 
