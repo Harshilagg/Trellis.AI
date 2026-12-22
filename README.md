@@ -80,3 +80,8 @@ uv run mypy              # strict, on domain/ and application/
 
 Docs: [Architecture](docs/ARCHITECTURE.md) · [Adding a grader](docs/ADDING_A_GRADER.md) ·
 [Adding a target](docs/ADDING_A_TARGET.md) · [Decisions](docs/DECISIONS.md)
+
+## Website
+
+The marketing site is a Next.js static export in [`frontend/`](frontend), rebuilt pixel for
+pixel from [`design/reference.html`](design/reference.html). See [Website](docs/WEBSITE.md).
