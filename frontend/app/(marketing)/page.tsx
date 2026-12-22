@@ -5,6 +5,7 @@ import { Hero } from '@/components/marketing/Hero';
 import { ScrollBrief } from '@/components/marketing/ScrollBrief';
 import { ScrollTests } from '@/components/marketing/ScrollTests';
 import { Products } from '@/components/marketing/Products';
+import { Questions } from '@/components/marketing/Questions';
 import { WrongSentence } from '@/components/marketing/WrongSentence';
 import { LanguageCard } from '@/components/marketing/LanguageCard';
 import { AgentReplay } from '@/components/marketing/AgentReplay';
@@ -28,6 +29,7 @@ export default function MarketingPage() {
           </div>
         </section>
         <Products />
+        <Questions />
       </main>
     </>
   );
