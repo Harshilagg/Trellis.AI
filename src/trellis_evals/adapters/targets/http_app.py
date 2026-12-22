@@ -1,0 +1,102 @@
+"""Target for a client's own app endpoint: JSON body template in, JSONPath answer out."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import httpx
+
+from trellis_evals.adapters.targets._http_errors import raise_for_status, transport_error
+from trellis_evals.adapters.targets._json_path import extract
+from trellis_evals.adapters.targets._messages import to_openai
+from trellis_evals.domain.enums import Role
+from trellis_evals.domain.errors import TargetError
+from trellis_evals.domain.models import TargetRequest, TargetResponse, TokenUsage
+
+PLACEHOLDERS = ("{{input}}", "{{context}}", "{{messages}}", "{{case_id}}", "{{system}}")
+
+
+def template_values(request: TargetRequest) -> dict[str, Any]:
+    """Values available to body templates, keyed by placeholder."""
+    users = [m.content for m in request.messages if m.role is Role.USER]
+    systems = [m.content for m in request.messages if m.role is Role.SYSTEM]
+    return {
+        "{{input}}": users[-1] if users else "",
+        "{{context}}": list(request.context),
+        "{{messages}}": to_openai(list(request.messages)),
+        "{{case_id}}": request.case_id,
+        "{{system}}": "\n".join(systems),
+    }
+
+
+def render_template(template: Any, values: dict[str, Any]) -> Any:
+    """Recursively fill placeholders.
+
+    A string that is exactly a placeholder is replaced by the raw value (so `{{context}}`
+    stays a list); placeholders inside longer strings are substituted as text.
+    """
+    if isinstance(template, dict):
+        return {key: render_template(value, values) for key, value in template.items()}
+    if isinstance(template, list):
+        return [render_template(item, values) for item in template]
+    if isinstance(template, str):
+        if template in values:
+            return values[template]
+        for placeholder, value in values.items():
+            if placeholder in template:
+                template = template.replace(placeholder, _as_text(value))
+        return template
+    return template
+
+
+def _as_text(value: Any) -> str:
+    return "\n\n".join(map(str, value)) if isinstance(value, list) else str(value)
+
+
+class HttpAppTarget:
+    """Calls a client's application endpoint the way its own frontend would."""
+
+    def __init__(
+        self,
+        name: str,
+        client: httpx.AsyncClient,
+        url: str,
+        body_template: dict[str, Any],
+        answer_path: str,
+        headers: dict[str, str] | None = None,
+        usage_paths: dict[str, str] | None = None,
+    ) -> None:
+        """usage_paths maps "input_tokens"/"output_tokens" to paths in the response."""
+        self._name = name
+        self._client = client
+        self._url = url
+        self._template = body_template
+        self._answer_path = answer_path
+        self._headers = headers or {}
+        self._usage_paths = usage_paths or {}
+
+    @property
+    def name(self) -> str:
+        """Target name from config."""
+        return self._name
+
+    async def send(self, request: TargetRequest) -> TargetResponse:
+        """POST the rendered body and pull the answer out with answer_path."""
+        body = render_template(self._template, template_values(request))
+        try:
+            response = await self._client.post(self._url, json=body, headers=self._headers)
+        except httpx.HTTPError as exc:
+            raise transport_error(exc, self._name) from exc
+        raise_for_status(response, self._name)
+        try:
+            data = response.json()
+        except ValueError as exc:
+            raise TargetError(f"{self._name}: response is not JSON") from exc
+        answer = extract(data, self._answer_path)
+        return TargetResponse(text=str(answer), usage=self._usage(data))
+
+    def _usage(self, data: Any) -> TokenUsage | None:
+        if not self._usage_paths:
+            return None
+        counts = {field: int(extract(data, path)) for field, path in self._usage_paths.items()}
+        return TokenUsage(**counts)

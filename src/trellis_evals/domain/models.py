@@ -140,11 +140,10 @@ class TargetRequest(Frozen):
 
 
 class TargetResponse(Frozen):
-    """A target's answer plus measured usage and latency."""
+    """A target's answer plus token usage if the target reports it."""
 
     text: str
     usage: TokenUsage | None = None
-    latency_ms: float = Field(default=0.0, ge=0.0)
     raw: dict[str, Any] | None = None
 
 
