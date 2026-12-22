@@ -179,3 +179,20 @@ class Clock(Protocol):
     def monotonic(self) -> float:
         """Monotonic seconds, for measuring durations."""
         ...
+
+
+TargetResolver = Callable[[str], Target]
+"""Looks up a configured Target by name (raises ConfigError if unknown)."""
+
+
+@runtime_checkable
+class ProgressListener(Protocol):
+    """Receives run progress so a UI can display it; the use case never prints."""
+
+    def on_start(self, total: int, already_done: int) -> None:
+        """Called once with the number of executions planned and already completed."""
+        ...
+
+    def on_result(self, result: CaseResult) -> None:
+        """Called after each case result is stored."""
+        ...

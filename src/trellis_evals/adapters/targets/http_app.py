@@ -2,10 +2,18 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 import httpx
+from pydantic import Field
 
+from trellis_evals.adapters.targets._factory import (
+    TargetDeps,
+    TargetSettings,
+    parse_settings,
+    secret_from_env,
+)
 from trellis_evals.adapters.targets._http_errors import raise_for_status, transport_error
 from trellis_evals.adapters.targets._json_path import extract
 from trellis_evals.adapters.targets._messages import to_openai
@@ -100,3 +108,31 @@ class HttpAppTarget:
             return None
         counts = {field: int(extract(data, path)) for field, path in self._usage_paths.items()}
         return TokenUsage(**counts)
+
+
+class HttpAppSettings(TargetSettings):
+    """Config block for type: http_app. Header values come from env vars."""
+
+    url: str
+    body_template: dict[str, Any]
+    answer_path: str
+    headers_env: dict[str, str] = Field(default_factory=dict)
+    usage_paths: dict[str, str] = Field(default_factory=dict)
+
+
+def build_http_app(name: str, raw: Mapping[str, Any], deps: TargetDeps) -> HttpAppTarget:
+    """TargetBuilder for a client's own HTTP app."""
+    settings = parse_settings(HttpAppSettings, name, raw)
+    owner = f"target '{name}'"
+    headers = {
+        h: secret_from_env(deps.env, v, owner) or "" for h, v in settings.headers_env.items()
+    }
+    return HttpAppTarget(
+        name=name,
+        client=deps.client,
+        url=settings.url,
+        body_template=settings.body_template,
+        answer_path=settings.answer_path,
+        headers=headers,
+        usage_paths=settings.usage_paths,
+    )

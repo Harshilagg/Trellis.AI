@@ -5,7 +5,11 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Mapping
+from typing import Any
 
+from pydantic import Field
+
+from trellis_evals.adapters.targets._factory import TargetDeps, TargetSettings, parse_settings
 from trellis_evals.domain.enums import Role
 from trellis_evals.domain.errors import TargetError
 from trellis_evals.domain.models import TargetRequest, TargetResponse
@@ -70,3 +74,16 @@ class MockTarget:
             raise TargetError(f"{self._name}: simulated failure", retryable=False)
         text = self._responses.get(request.case_id) or heuristic_answer(request)
         return TargetResponse(text=text)
+
+
+class MockSettings(TargetSettings):
+    """Config block for type: mock."""
+
+    responses: dict[str, str] = Field(default_factory=dict)
+    delay_s: float = 0.0
+
+
+def build_mock(name: str, raw: Mapping[str, Any], deps: TargetDeps) -> MockTarget:
+    """TargetBuilder for the offline mock."""
+    settings = parse_settings(MockSettings, name, raw)
+    return MockTarget(name=name, responses=settings.responses, delay_s=settings.delay_s)

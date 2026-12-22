@@ -3,10 +3,18 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from typing import Any
 
 import httpx
+from pydantic import Field
 
+from trellis_evals.adapters.targets._factory import (
+    TargetDeps,
+    TargetSettings,
+    parse_settings,
+    secret_from_env,
+)
 from trellis_evals.adapters.targets._http_errors import raise_for_status, transport_error
 from trellis_evals.adapters.targets._messages import to_openai, with_context
 from trellis_evals.domain.errors import TargetError
@@ -90,3 +98,27 @@ def _parse_completion(response: httpx.Response, target_name: str) -> TargetRespo
         else None
     )
     return TargetResponse(text=text, usage=token_usage, raw={"id": body.get("id")})
+
+
+class OpenAICompatibleSettings(TargetSettings):
+    """Config block for type: openai_compatible."""
+
+    base_url: str = "https://api.openai.com/v1"
+    model: str
+    api_key_env: str | None = None
+    params: dict[str, Any] = Field(default_factory=dict)
+
+
+def build_openai_compatible(
+    name: str, raw: Mapping[str, Any], deps: TargetDeps
+) -> OpenAICompatibleTarget:
+    """TargetBuilder for OpenAI-compatible endpoints."""
+    settings = parse_settings(OpenAICompatibleSettings, name, raw)
+    return OpenAICompatibleTarget(
+        name=name,
+        client=deps.client,
+        base_url=settings.base_url,
+        model=settings.model,
+        api_key=secret_from_env(deps.env, settings.api_key_env, f"target '{name}'"),
+        params=settings.params,
+    )

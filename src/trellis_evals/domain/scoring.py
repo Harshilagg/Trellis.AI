@@ -7,7 +7,7 @@ from collections import defaultdict
 from collections.abc import Iterable, Sequence
 
 from trellis_evals.domain.enums import Verdict
-from trellis_evals.domain.models import CaseResult, GradeResult
+from trellis_evals.domain.models import CaseKey, CaseResult, GradeResult
 from trellis_evals.domain.reports import RunManifest, RunSummary, Stats, TargetSummary
 
 
@@ -113,3 +113,11 @@ def summarize_run(manifest: RunManifest, results: Sequence[CaseResult]) -> RunSu
         repeats=manifest.repeats,
         targets=[summarize_target(name, by_target[name]) for name in manifest.targets],
     )
+
+
+def latest_per_key(results: Iterable[CaseResult]) -> list[CaseResult]:
+    """Keep the last result for each (case, target, repeat): resumed runs re-try errors."""
+    latest: dict[CaseKey, CaseResult] = {}
+    for result in results:
+        latest[result.key] = result
+    return list(latest.values())
