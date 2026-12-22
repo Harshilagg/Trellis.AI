@@ -66,6 +66,11 @@ class Container:
         self.target_registry = Registry("target type", BUILTIN_TARGETS)
         self.importer_registry: ImporterRegistry = Registry("dataset", BUILTIN_IMPORTERS)
 
+    @classmethod
+    def offline(cls) -> Container:
+        """Default config, no env secrets, no judge: for tests and offline tooling."""
+        return cls(AppConfig(), env={}, no_judge=True)
+
     async def __aenter__(self) -> Container:
         return self
 
