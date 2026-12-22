@@ -13,6 +13,7 @@ from trellis_evals.adapters.graders import BUILTIN_GRADERS, LLM_JUDGE
 from trellis_evals.adapters.graders.llm_judge import llm_judge_factory
 from trellis_evals.adapters.judges.openai_judge import OpenAIJudge
 from trellis_evals.adapters.reporting import BUILTIN_REPORTERS
+from trellis_evals.adapters.storage.csv_label_reader import CsvLabelSource
 from trellis_evals.adapters.storage.jsonl_pack_repository import JsonlPackRepository
 from trellis_evals.adapters.storage.jsonl_result_store import JsonlResultStore
 from trellis_evals.adapters.storage.sqlite_cache import SqliteCache
@@ -23,6 +24,7 @@ from trellis_evals.adapters.targets.cost import ApproxTokenCounter, PriceTableCo
 from trellis_evals.adapters.targets.openai_compatible import OpenAICompatibleTarget
 from trellis_evals.adapters.targets.retry import RetryingTarget
 from trellis_evals.application.caching_judge import CachingJudge
+from trellis_evals.application.calibrate_judge import CalibrateJudge
 from trellis_evals.application.case_executor import CaseExecutor
 from trellis_evals.application.generate_report import GenerateReport
 from trellis_evals.application.run_evaluation import RunEvaluation
@@ -159,3 +161,7 @@ class Container:
         """GenerateReport wired with every built-in reporter."""
         reporters = [build() for _, build in BUILTIN_REPORTERS]
         return GenerateReport(self.result_store(base_dir), JsonlPackRepository(), reporters)
+
+    def calibrate_judge(self, base_dir: Path | None = None) -> CalibrateJudge:
+        """CalibrateJudge reading human labels from CSV."""
+        return CalibrateJudge(self.result_store(base_dir), CsvLabelSource(), LLM_JUDGE)

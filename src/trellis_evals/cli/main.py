@@ -15,6 +15,7 @@ from trellis_evals.application.compare_runs import CompareRuns, RunLocation
 from trellis_evals.application.run_evaluation import RunRequest
 from trellis_evals.cli.console import (
     RichProgress,
+    agreement_table,
     comparison_table,
     console,
     err_console,
@@ -172,6 +173,26 @@ def compare(
             console.print(comparison_table(result))
             raise typer.Exit(EXIT_FAILURE)
         console.print(f"[green]✓ No regression beyond {max_drop:.1%}[/]")
+
+    run_async(go())
+
+
+@app.command()
+@handle_errors
+def calibrate(
+    run: Annotated[Path, typer.Option("--run", help="Run directory with judge verdicts.")],
+    labels: Annotated[Path, typer.Option(help="CSV: case_id,target,[repeat],passed")],
+    config: ConfigOpt = None,
+) -> None:
+    """Measure judge-vs-human agreement (percent agreement and Cohen's kappa)."""
+
+    async def go() -> None:
+        base_dir, run_id = split_run_dir(run)
+        async with Container(load_config(config), no_judge=True) as container:
+            stats = container.calibrate_judge(base_dir).execute(run_id, str(labels))
+        console.print(agreement_table(stats))
+        if stats.n == 0:
+            err_console.print("[yellow]No labels matched a judge verdict in this run.[/]")
 
     run_async(go())
 
