@@ -197,5 +197,28 @@ def calibrate(
     run_async(go())
 
 
+@app.command("import")
+@handle_errors
+def import_(
+    dataset: Annotated[
+        str, typer.Argument(help="xstest, ifeval, squad_v2, prompt_injections, bfcl or tau_bench")
+    ],
+    n: Annotated[int, typer.Option("--n", min=1, help="Cases to sample.")] = 25,
+    out: Annotated[Path, typer.Option(help="Output directory.")] = Path("packs/imported"),
+    seed: Annotated[int, typer.Option(help="Sampling seed (same seed = same cases).")] = 0,
+    config: ConfigOpt = None,
+) -> None:
+    """Sample N cases from a public dataset into a pack (needs the [importers] extra)."""
+    pack_name = f"{dataset}_{n}"
+    out_ref = str(out / f"{pack_name}.jsonl")
+
+    async def go() -> None:
+        async with Container(load_config(config), no_judge=True) as container:
+            outcome = container.import_dataset().execute(dataset, n, seed, out_ref, pack_name)
+        console.print(f"[green]✓[/] wrote {outcome.cases} cases to {outcome.ref}")
+
+    run_async(go())
+
+
 if __name__ == "__main__":  # pragma: no cover
     app()

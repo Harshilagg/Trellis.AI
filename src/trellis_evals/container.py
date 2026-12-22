@@ -11,6 +11,7 @@ import httpx
 
 from trellis_evals.adapters.graders import BUILTIN_GRADERS, LLM_JUDGE
 from trellis_evals.adapters.graders.llm_judge import llm_judge_factory
+from trellis_evals.adapters.importers import BUILTIN_IMPORTERS
 from trellis_evals.adapters.judges.openai_judge import OpenAIJudge
 from trellis_evals.adapters.reporting import BUILTIN_REPORTERS
 from trellis_evals.adapters.storage.csv_label_reader import CsvLabelSource
@@ -27,13 +28,14 @@ from trellis_evals.application.caching_judge import CachingJudge
 from trellis_evals.application.calibrate_judge import CalibrateJudge
 from trellis_evals.application.case_executor import CaseExecutor
 from trellis_evals.application.generate_report import GenerateReport
+from trellis_evals.application.import_dataset import ImportDataset
 from trellis_evals.application.run_evaluation import RunEvaluation
 from trellis_evals.application.validate_pack import ValidatePack
 from trellis_evals.config import AppConfig
 from trellis_evals.domain.errors import ConfigError
 from trellis_evals.domain.models import GraderSpec
 from trellis_evals.domain.ports import Clock, Grader, Judge, Target
-from trellis_evals.registry import GraderRegistry, Registry
+from trellis_evals.registry import GraderRegistry, ImporterRegistry, Registry
 
 JUDGE_TARGET_NAME = "judge"
 
@@ -62,6 +64,7 @@ class Container:
         self._cache: SqliteCache | None = None
         self._graders: GraderRegistry | None = None
         self.target_registry = Registry("target type", BUILTIN_TARGETS)
+        self.importer_registry: ImporterRegistry = Registry("dataset", BUILTIN_IMPORTERS)
 
     async def __aenter__(self) -> Container:
         return self
@@ -165,3 +168,11 @@ class Container:
     def calibrate_judge(self, base_dir: Path | None = None) -> CalibrateJudge:
         """CalibrateJudge reading human labels from CSV."""
         return CalibrateJudge(self.result_store(base_dir), CsvLabelSource(), LLM_JUDGE)
+
+    def import_dataset(self) -> ImportDataset:
+        """ImportDataset wired with the built-in importers and the JSONL pack repository."""
+        return ImportDataset(
+            lambda name: self.importer_registry.get(name)(),
+            JsonlPackRepository(),
+            self.build_grader,
+        )
