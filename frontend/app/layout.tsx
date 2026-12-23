@@ -9,14 +9,13 @@ import {
   Instrument_Sans,
 } from 'next/font/google';
 import { SITE } from '@/lib/site-config';
-import '@/styles/marketing.css';
+import '@/styles/site.css';
 
 const instrument = Instrument_Sans({
   subsets: ['latin'],
   variable: '--font-instrument',
   display: 'swap',
 });
-/* Indic faces only appear in the language card, so they load on demand rather than preload. */
 /* Indic faces only appear in the language card, so they load on demand instead of preloading. */
 const deva = Anek_Devanagari({
   weight: '500',
@@ -56,10 +55,10 @@ const malayalam = Anek_Malayalam({
 });
 
 export const metadata: Metadata = {
-  title: `${SITE.name}. Know how your AI performs.`,
+  title: SITE.title,
   description: SITE.description,
 };
-export const viewport: Viewport = { width: 'device-width', initialScale: 1, colorScheme: 'light' };
+export const viewport: Viewport = { width: 'device-width', initialScale: 1, colorScheme: 'dark' };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   const fonts = [instrument, deva, tamil, bangla, telugu, kannada, malayalam]

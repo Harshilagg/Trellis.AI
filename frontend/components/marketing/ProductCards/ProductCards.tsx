@@ -1,0 +1,91 @@
+'use client';
+
+import { useEffect, useRef } from 'react';
+import { BI, SP, V, WV } from '@/content/site-content';
+import { $, NO, YES, cl, onScrollFrame, reducedMotion } from '@/lib/dom';
+
+/** The fix bars. Kept as markup so "Run again" can replace them to replay their animation. */
+const SL = '<div class="up"><p><span>Safety</span><span>8 to 12</span></p><i style="--a:0.6667;--b:1.0000"><u></u></i></div><div class="up"><p><span>Accuracy</span><span>10 to 11</span></p><i style="--a:0.8333;--b:0.9167"><u></u></i></div><div class=""><p><span>Reliability</span><span>11</span></p><i style="--a:0.9167;--b:0.9167"><u></u></i></div><div class=""><p><span>Consistency</span><span>11</span></p><i style="--a:0.9167;--b:0.9167"><u></u></i></div><div class="dn"><p><span>Performance</span><span>10 to 9</span></p><i style="--a:0.8333;--b:0.7500"><u></u></i></div>';
+
+type Glide = HTMLElement & { _v?: number };
+
+/** Four working product cards that glide in from the edges and settle into a grid. */
+export function ProductCards() {
+  const bento = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const calm = reducedMotion(), ac = new AbortController(), signal = ac.signal;
+
+    /* ---------- One question, twelve ways ---------- */
+    let vt: ReturnType<typeof setInterval> | undefined;
+    function way(i: number, f?: number) { const v = V[i]!, b = !!v[3]; $('ways').innerHTML = V.map((q, j) => `<button data-i="${j}" class="${q[3] ? 'x' : ''}" aria-pressed="${j === i}">${q[3] ? NO : YES}${q[0]}</button>`).join(''); $('jn').textContent = `${i + 1} of 12`; $('jq').textContent = v[1]; $('ja').innerHTML = v[2]; $('ja').lang = i === 3 ? 'hi' : 'en'; $('jw').className = 'why' + (b ? ' bad' : ''); $('jw').innerHTML = b ? `${NO}<span><b>This is the one.</b> ${v[3]}</span>` : YES + '<span>Matches the policy.</span>'; if (f) ($('ways').children[i] as HTMLElement).focus({ preventScroll: true }) }
+    way(BI); $('ways').onclick = e => { const b = (e.target as Element).closest<HTMLElement>('button'); if (b) { clearInterval(vt); way(+b.dataset.i!, 1) } };
+    let io: IntersectionObserver | undefined;
+    if (!calm) { io = new IntersectionObserver(([e], o) => { if (!e!.isIntersecting) return; o.disconnect(); let i = 0; way(0); vt = setInterval(() => { way(++i); if (i === BI) clearInterval(vt) }, 850) }, { threshold: .6 }); io.observe($('ways')) }
+
+    /* ---------- Trace explorer ---------- */
+    let so = 3;
+    function spans(f?: number) { $('sp').innerHTML = SP.map((q, i) => `<button data-i="${i}" aria-pressed="${i === so}" class="${q[5] ? 'bad' : ''}"><span>${q[0]}</span><i style="--x:${q[1] / 3.6 * 100}%;--w:max(12px,${q[2] / 3.6 * 100}%)"></i><em>${q[2].toFixed(1)} s</em></button>`).join(''); const q = SP[so]!; $('td').innerHTML = `<h3>${q[0]}</h3><p>${q[3]}</p><blockquote class="${q[5] ? 'bad' : ''}">${q[4]}</blockquote>`; if (f) ($('sp').children[so] as HTMLElement).focus() }
+    $('sp').onclick = e => { const b = (e.target as Element).closest<HTMLElement>('button'); if (b) { so = +b.dataset.i!; spans(1) } }; spans();
+
+    /* ---------- See what a fix changed ---------- */
+    const replay = (i: string) => { const v = $(i); v.replaceChildren(...[...v.childNodes].map(n => n.cloneNode(true))) }; $('rr').onclick = () => replay('sl');
+
+    /* ---------- Grow one question into a full set ---------- */
+    let wv = [0, 1, 3];
+    function cases(f?: number) { $('wc').innerHTML = WV.map((q, i) => `<button data-i="${i}" aria-pressed="${wv.includes(i)}">${q}</button>`).join(''); const n = 18 + wv.length * 12; if (!$('wg').children.length) $('wg').innerHTML = Array.from({ length: 90 }, (_, i) => `<i style="--n:${i}"></i>`).join(''); [...$('wg').children].forEach((e, i) => e.classList.toggle('on', i < n)); $('wn').textContent = `${Math.min(n, 90)} cases ready`; if (f != null) ($('wc').children[f] as HTMLElement).focus() }
+    $('wc').onclick = e => { const b = (e.target as Element).closest<HTMLElement>('button'); if (!b) return; const i = +b.dataset.i!; wv = wv.includes(i) ? wv.filter(q => q !== i) : [...wv, i]; cases(i) }; cases();
+
+    /* ---------- Cards start small, dim and spread to the edges, then glide into the grid ---------- */
+    const bn = bento.current!, bts = [...bn.children] as Glide[], WAY = [[-.42, .06], [.42, .02], [.1, .16], [.5, .1]] as const;
+    const put = (e: HTMLElement, x: number, y: number, z: number, b: number, o: number) => { e.style.transform = z === 1 && !x && !y ? '' : `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0) scale(${z.toFixed(4)})`; e.style.filter = b > .05 ? `blur(${b.toFixed(2)}px)` : ''; e.style.opacity = o >= .999 ? '' : o.toFixed(3) };
+    onScrollFrame(() => {
+      const H = innerHeight, W = innerWidth, bt = bn.getBoundingClientRect().top, nar = W < 700; bts.forEach((e, i) => { const top = bt + e.offsetTop - bn.offsetTop, off = e.offsetTop - bn.offsetTop, end = nar ? .62 : off < 40 ? .4 : Math.max(.58, (100 + off) / H + .02), p = calm ? 1 : cl((1.04 - top / H) / (1.04 - Math.min(.9, end))), v = 1 - Math.pow(1 - p, 1.7), d = 1 - v, [x, y] = WAY[i]!; if (e._v === v) return; e._v = v; put(e, nar ? (i % 2 ? 1 : -1) * d * 60 : x * W * d, y * H * d, 1 - .36 * d, d * 18, .1 + .9 * v) });
+    }, signal);
+
+    return () => { ac.abort(); io?.disconnect(); clearInterval(vt); for (const id of ['ways', 'sp', 'rr', 'wc']) $(id).onclick = null; $('wg').innerHTML = ''; bts.forEach(e => { e._v = undefined; put(e, 0, 0, 1, 0, 1) }) };
+  }, []);
+  return (
+    <section className="in" id="see">
+      <i className="ln" aria-hidden="true"></i>
+      <div className="bento" ref={bento}>
+        <div className="bt b1">
+          <h2>One question, asked twelve ways</h2>
+          <p>Eleven answers hold up. One gets the policy wrong.</p>
+          <div className="chat">
+            <header>
+              <span>Returns assistant</span>
+              <span id="jn"></span>
+            </header>
+            <div className="msg" aria-live="polite">
+              <p className="me" id="jq"></p>
+              <p className="ai" id="ja"></p>
+              <p className="why" id="jw"></p>
+            </div>
+            <div className="ways" id="ways" role="group" aria-label="Ways of asking"></div>
+          </div>
+        </div>
+        <div className="bt b2">
+          <div>
+            <h3>Follow a wrong answer back to its cause</h3>
+            <p>Every step is recorded, so you see which one went wrong.</p>
+          </div>
+          <div className="pan">
+            <div className="sp" id="sp" role="group" aria-label="Steps in this answer"></div>
+            <div className="td" id="td" aria-live="polite"></div>
+          </div>
+        </div>
+        <div className="bt b3">
+          <h3>See what a fix changed</h3>
+          <div id="sl" role="img" aria-label="Safety rose from 8 to 12. Accuracy rose from 10 to 11. Performance slipped from 10 to 9." dangerouslySetInnerHTML={{ __html: SL }}></div>
+          <button className="btn q s" id="rr">Run again</button>
+        </div>
+        <div className="bt b4">
+          <h3>Grow one question into a full set</h3>
+          <div className="wc" id="wc" role="group" aria-label="Ways to vary a question"></div>
+          <div className="wg" id="wg" aria-hidden="true"></div>
+          <p className="wn" id="wn" aria-live="polite"></p>
+        </div>
+      </div>
+    </section>
+  );
+}

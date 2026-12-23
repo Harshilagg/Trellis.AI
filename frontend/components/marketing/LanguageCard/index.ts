@@ -1,1 +1,0 @@
-export { LanguageCard } from './LanguageCard';
