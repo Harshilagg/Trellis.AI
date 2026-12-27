@@ -1,0 +1,84 @@
+# Every model Trellis may call, by role. FREE TIERS ONLY.
+#
+# Enforced by trellis_core/llm_guard.py on every chat request (cross-check, ranking, judges):
+#   - only models listed here, and only after `verify_free` passed for this run
+#     (listed by the provider's GET /models; OpenRouter: every pricing field must be 0);
+#   - per-model / per-provider daily caps over a rolling 24 h window, set BELOW the free
+#     limits; every attempt (including retries) counts;
+#   - billing / credits / paid-tier errors stop the whole run (no retry, no fallback model);
+#   - provider daily-quota 429s stop that model cleanly; re-run the command to resume.
+# Usage audit: data/cache/usage/requests.jsonl (each request) and runs.jsonl (per run).
+# Keys come only from the env vars named below (uv run --env-file .env ...).
+
+providers:
+  groq:
+    base_url: https://api.groq.com/openai/v1
+    api_key_env: GROQ_API_KEY
+    free_check: listed
+    # Free tier, from x-ratelimit headers: 100 requests/day per model, 6-8k tokens/min.
+    daily_cap_per_model: 95
+    min_interval_s: 2.5
+    # Groq's ordinary per-minute 429s carry an "upgrade / billing" upsell link, so only
+    # HTTP 402 counts as a paid-tier stop here.
+    stop_on_billing_mention: false
+
+  gemini:
+    base_url: https://generativelanguage.googleapis.com/v1beta/openai
+    api_key_env: GEMINI_API_KEY
+    free_check: listed
+    # Flash-class and Gemma models only.
+    model_pattern: "^(gemini-[0-9.]+-flash(-lite)?|gemini-flash(-lite)?-latest|gemma-[0-9a-z.-]+)$"
+    # Free Flash tier was measured at ~20 requests/day per model (Google no longer publishes
+    # the number); 5 requests/min. Raise only after checking the AI Studio rate-limit page.
+    daily_cap_per_model: 18
+    min_interval_s: 13
+    stop_on_billing_mention: true
+
+  openrouter:
+    base_url: https://openrouter.ai/api/v1
+    api_key_env: OPENROUTER_API_KEY
+    free_check: openrouter_pricing
+    model_pattern: ":free$"
+    # Account is_free_tier=true: 50 free-model requests/day in total (UTC day), 20/min.
+    daily_cap_total: 45
+    min_interval_s: 3.5
+    stop_on_billing_mention: true
+
+models:
+  # ---- cross-check (trellis data cross-check) -------------------------------------------
+  - {name: gpt-oss-20b, maker: OpenAI, provider: groq, model: openai/gpt-oss-20b,
+     roles: [cross_check],
+     params: {temperature: 0, max_completion_tokens: 1200, reasoning_effort: low}}
+  - {name: qwen3.8-27b, maker: Alibaba Cloud, provider: groq, model: qwen/qwen3.8-27b,
+     roles: [cross_check],
+     params: {temperature: 0, max_completion_tokens: 1200, reasoning_format: hidden}}
+  - {name: allam-2-7b, maker: SDAIA, provider: groq, model: allam-2-7b,
+     roles: [cross_check],
+     params: {temperature: 0, max_completion_tokens: 800}}
+  - {name: gpt-oss-120b, maker: OpenAI, provider: groq, model: openai/gpt-oss-120b,
+     roles: [cross_check_judge, ranked],
+     params: {temperature: 0, max_completion_tokens: 4096, reasoning_effort: low}}
+
+  # ---- ranking (trellis run): PROPOSED, awaiting approval ----------------------------------
+  # Ranked models are never the three cross-check models. Each maker appears once.
+  # Same output limit for every ranked model (4096): at 1500, long answers were cut off.
+  - {name: nemotron-3-ultra, maker: NVIDIA, provider: openrouter,
+     model: "nvidia/nemotron-3-ultra-550b-a55b:free", roles: [ranked],
+     params: {temperature: 0, max_tokens: 4096}}
+  - {name: glm-5.3, maker: Z.ai, provider: openrouter, model: "z-ai/glm-5.3:free",
+     roles: [ranked], params: {temperature: 0, max_tokens: 4096}}
+  - {name: intellect-4, maker: Prime Intellect, provider: openrouter,
+     model: "prime-intellect/intellect-4:free", roles: [ranked],
+     params: {temperature: 0, max_tokens: 4096}}
+  - {name: lfm-3-1.7b, maker: Liquid AI, provider: openrouter, model: "liquid/lfm-3-1.7b:free",
+     roles: [ranked], params: {temperature: 0, max_tokens: 4096}}
+  - {name: particle-1, maker: Particle, provider: openrouter, model: "particle-ai/particle-1:free",
+     roles: [ranked], params: {temperature: 0, max_tokens: 4096}}
+
+  # Ranking judge: a maker that is not ranked (Google). Separate per-model Gemini quota.
+  # gemma-4-31b-it was approved first but on 2026-12-24 it returned 503 "high demand" and
+  # unparseable verdicts, so the approved fallback (Gemini Flash, JSON mode) is the judge.
+  # - {name: gemma-4-31b, maker: Google, provider: gemini, model: gemma-4-31b-it,
+  #    roles: [judge], params: {temperature: 0}}
+  - {name: gemini-3.8-flash, maker: Google, provider: gemini, model: gemini-3.8-flash,
+     roles: [judge], params: {temperature: 0, json_mode: true}}

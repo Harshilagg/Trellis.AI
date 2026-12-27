@@ -1,0 +1,213 @@
+"""The cost guard: config rules, rolling caps, unapproved models, paid-tier stops."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+from pydantic import ValidationError
+
+from trellis_core.errors import DailyCapReached, PaidTierError, UnapprovedModelError
+from trellis_core.llm_guard import (
+    Budget,
+    FreeCheckError,
+    GuardedTransport,
+    UsageLedger,
+    verify_free,
+)
+from trellis_core.llm_models import ModelsFile
+
+PROVIDERS: dict[str, Any] = {
+    "groq": {
+        "base_url": "https://groq.test/v1",
+        "api_key_env": "G",
+        "free_check": "listed",
+        "daily_cap_per_model": 2,
+        "min_interval_s": 0,
+        "stop_on_billing_mention": False,
+    },
+    "or": {
+        "base_url": "https://or.test/v1",
+        "api_key_env": "O",
+        "free_check": "openrouter_pricing",
+        "daily_cap_total": 3,
+        "min_interval_s": 0,
+        "model_pattern": ":free$",
+    },
+}
+
+
+def m(name: str, provider: str, model: str, roles: list[str], maker: str = "") -> dict[str, Any]:
+    return {
+        "name": name,
+        "maker": maker or name,
+        "provider": provider,
+        "model": model,
+        "roles": roles,
+    }
+
+
+def models_file(*extra: dict[str, Any]) -> ModelsFile:
+    return ModelsFile.model_validate(
+        {
+            "providers": PROVIDERS,
+            "models": [
+                m("r1", "groq", "a", ["ranked"], "Acme"),
+                m("r2", "or", "b:free", ["ranked"]),
+                m("j", "or", "c:free", ["judge"], "Judgeco"),
+                *extra,
+            ],
+        }
+    )
+
+
+def test_config_rules() -> None:
+    models_file()
+    with pytest.raises(ValidationError, match="must match"):
+        models_file(m("x", "or", "paid-model", ["ranked"]))
+    with pytest.raises(ValidationError, match="different maker"):
+        models_file(m("x", "groq", "z", ["ranked"], "Judgeco"))
+    cross = [m(f"c{i}", "groq", f"c{i}", ["cross_check"]) for i in range(3)]
+    judge = m("cj", "groq", "cj", ["cross_check_judge"])
+    models_file(*cross, judge)
+    with pytest.raises(ValidationError, match="must not be cross_check"):
+        models_file(*cross, judge, m("x", "groq", "c0", ["ranked"], "Other"))
+    with pytest.raises(ValidationError, match="daily_cap"):
+        models_file({**m("x", "groq", "q", ["ranked"], "Q"), "daily_cap": 99})
+
+
+def test_ledger_window_is_rolling(tmp_path: Path) -> None:
+    clock = [datetime(2026, 12, 24, 12, tzinfo=UTC)]
+    ledger = UsageLedger(tmp_path / "l.jsonl", now=lambda: clock[0])
+    ledger.record("groq", "a", "run")
+    clock[0] += timedelta(hours=23)
+    ledger.record("groq", "a", "run")
+    assert ledger.used_by_model("groq", "a") == 2
+    clock[0] += timedelta(hours=2)
+    assert ledger.used_by_model("groq", "a") == 1
+    reloaded = UsageLedger(tmp_path / "l.jsonl", now=lambda: clock[0])
+    assert reloaded.used_by_provider("groq") == 1
+
+
+def guarded(tmp_path: Path, handler: Any) -> tuple[httpx.AsyncClient, Budget, list[str]]:
+    sent: list[str] = []
+
+    def record(request: httpx.Request) -> httpx.Response:
+        sent.append(str(request.url))
+        return handler(request)
+
+    budget = Budget(models_file(), UsageLedger(tmp_path / "l.jsonl"), "test")
+    verified = {("groq", "a"): "ok", ("or", "b:free"): "ok", ("or", "c:free"): "ok"}
+    transport = GuardedTransport(budget, verified, inner=lambda: httpx.MockTransport(record))
+    return httpx.AsyncClient(transport=transport), budget, sent
+
+
+def post(client: httpx.AsyncClient, base: str, model: str) -> httpx.Response:
+    async def go() -> httpx.Response:
+        return await client.post(f"{base}/chat/completions", json={"model": model})
+
+    return asyncio.run(go())
+
+
+def test_caps_are_enforced_before_sending(tmp_path: Path) -> None:
+    client, budget, sent = guarded(tmp_path, lambda r: httpx.Response(200, json={}))
+    post(client, "https://groq.test/v1", "a")
+    post(client, "https://groq.test/v1", "a")
+    with pytest.raises(DailyCapReached):
+        post(client, "https://groq.test/v1", "a")
+    assert len(sent) == 2  # the third request never left the machine
+    for model in ("b:free", "c:free", "b:free"):
+        post(client, "https://or.test/v1", model)
+    with pytest.raises(DailyCapReached):  # provider total 3
+        post(client, "https://or.test/v1", "c:free")
+    assert budget.run_log()["requests"] == [
+        {"provider": "groq", "model": "a", "requests": 2},
+        {"provider": "or", "model": "b:free", "requests": 2},
+        {"provider": "or", "model": "c:free", "requests": 1},
+    ]
+
+
+def test_unapproved_model_is_refused(tmp_path: Path) -> None:
+    client, _, sent = guarded(tmp_path, lambda r: httpx.Response(200, json={}))
+    with pytest.raises(UnapprovedModelError):
+        post(client, "https://or.test/v1", "expensive/model")
+    assert sent == []
+    asyncio.run(client.get("https://huggingface.co/x"))  # other hosts pass through
+    assert sent == ["https://huggingface.co/x"]
+
+
+def test_billing_errors_stop_the_run(tmp_path: Path) -> None:
+    body = {"error": {"message": "Add credits to continue; check your billing details"}}
+    client, _, _ = guarded(tmp_path, lambda r: httpx.Response(400, json=body))
+    with pytest.raises(PaidTierError):
+        post(client, "https://or.test/v1", "b:free")
+    client, _, _ = guarded(tmp_path, lambda r: httpx.Response(402, json={}))
+    with pytest.raises(PaidTierError):
+        post(client, "https://groq.test/v1", "a")
+
+
+def test_groq_upsell_429_is_only_a_short_wait(tmp_path: Path) -> None:
+    body = {"error": {"message": "Rate limit on tokens per minute. Upgrade at /settings/billing"}}
+    client, _, _ = guarded(
+        tmp_path, lambda r: httpx.Response(429, json=body, headers={"retry-after": "3"})
+    )
+    assert post(client, "https://groq.test/v1", "a").status_code == 429
+
+
+def test_provider_daily_quota_stops_the_model(tmp_path: Path) -> None:
+    body = {"error": {"message": "Rate limit reached on requests per day (RPD)"}}
+    client, _, _ = guarded(tmp_path, lambda r: httpx.Response(429, json=body))
+    with pytest.raises(DailyCapReached):
+        post(client, "https://groq.test/v1", "a")
+
+
+def test_verify_free_checks_openrouter_pricing() -> None:
+    def listing(pricing: dict[str, str]) -> httpx.MockTransport:
+        def handler(request: httpx.Request) -> httpx.Response:
+            data = [
+                {"id": "b:free", "pricing": pricing},
+                {"id": "a"},
+                {"id": "c:free", "pricing": {"prompt": "0", "completion": "0"}},
+            ]
+            return httpx.Response(200, content=json.dumps({"data": data}))
+
+        return httpx.MockTransport(handler)
+
+    file = models_file()
+    chosen = [file.get("r1"), file.get("r2")]
+    env = {"G": "k", "O": "k"}
+    ok = asyncio.run(verify_free(file, chosen, env, listing({"prompt": "0", "completion": "0"})))
+    assert "pricing all 0" in ok[("or", "b:free")]
+    with pytest.raises(FreeCheckError, match="not \\$0"):
+        asyncio.run(
+            verify_free(file, chosen, env, listing({"prompt": "0.0001", "completion": "0"}))
+        )
+    with pytest.raises(FreeCheckError, match="set O"):
+        asyncio.run(verify_free(file, chosen, {"G": "k"}, listing({})))
+
+
+def test_gzip_body_is_decoded_once(tmp_path: Path) -> None:
+    import gzip
+
+    body = gzip.compress(json.dumps({"ok": True}).encode())
+    client, _, _ = guarded(
+        tmp_path, lambda r: httpx.Response(200, content=body, headers={"content-encoding": "gzip"})
+    )
+    assert post(client, "https://groq.test/v1", "a").json() == {"ok": True}
+
+
+def test_repeated_429s_stop_the_model(tmp_path: Path) -> None:
+    body = {"error": {"message": "temporarily rate-limited upstream"}}
+    client, _, sent = guarded(
+        tmp_path, lambda r: httpx.Response(429, json=body, headers={"retry-after": "2"})
+    )
+    for _ in range(2):
+        assert post(client, "https://or.test/v1", "b:free").status_code == 429
+    with pytest.raises(DailyCapReached, match="in a row"):
+        post(client, "https://or.test/v1", "b:free")
+    assert len(sent) == 3

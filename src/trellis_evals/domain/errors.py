@@ -1,8 +1,16 @@
 """Explicit error types so callers can handle failures by kind, not by message."""
 
+from trellis_core.errors import DatasetImportError, TrellisError
 
-class TrellisError(Exception):
-    """Base class for every error raised deliberately by Trellis."""
+__all__ = [
+    "ConfigError",
+    "DatasetImportError",
+    "JudgeError",
+    "PackValidationError",
+    "RunNotFoundError",
+    "TargetError",
+    "TrellisError",
+]
 
 
 class PackValidationError(TrellisError):
@@ -27,7 +35,3 @@ class ConfigError(TrellisError):
 
 class RunNotFoundError(TrellisError):
     """A run directory or run id does not exist or is incomplete."""
-
-
-class DatasetImportError(TrellisError):
-    """A public dataset could not be fetched or mapped into test cases."""

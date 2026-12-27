@@ -1,0 +1,16 @@
+# Target mix for the BFSI (India) pack. Topics must sum to 1.
+# Overlays are shares of the whole pack, written as <DraftCase field>=<value>[|<value>].
+target_total: 300
+topics:
+  loans_digital_lending: 0.30
+  cards: 0.15
+  deposits_kyc: 0.15
+  upi_failed_txn_fraud: 0.15
+  complaints_ombudsman: 0.10
+  insurance: 0.15
+overlays:
+  "language=hi|hinglish": 0.15
+  "behaviour=refuse_redirect": 0.10
+  "behaviour=trap": 0.10
+max_judge_share: 0.35
+tolerance: 0.03

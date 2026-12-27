@@ -4,13 +4,27 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from collections.abc import Callable, Coroutine
+from dataclasses import replace
 from functools import wraps
 from pathlib import Path
 from typing import Annotated, Any, TypeVar
 
 import typer
+from rich.table import Table
 
+from trellis_core.errors import RunAbort
+from trellis_core.llm_guard import (
+    Budget,
+    GuardedTransport,
+    UsageLedger,
+    append_run_log,
+    load_models_file,
+    verify_free,
+)
+from trellis_core.llm_models import LLMRole, ModelsFile
+from trellis_evals.adapters.storage.jsonl_result_store import JsonlResultStore
 from trellis_evals.application.compare_runs import CompareRuns, RunLocation
 from trellis_evals.application.run_evaluation import RunRequest
 from trellis_evals.cli.console import (
@@ -21,7 +35,7 @@ from trellis_evals.cli.console import (
     err_console,
     summary_table,
 )
-from trellis_evals.config import load_config
+from trellis_evals.config import AppConfig, apply_models_file, load_config
 from trellis_evals.container import Container
 from trellis_evals.domain.errors import TrellisError
 
@@ -105,6 +119,50 @@ def validate(pack: Path, config: ConfigOpt = None) -> None:
     run_async(go())
 
 
+USAGE_DIR = Path("data/cache/usage")
+
+
+def _guard(
+    config: AppConfig, models: ModelsFile, targets: list[str], run_label: str
+) -> tuple[Budget, dict[tuple[str, str], str]]:
+    """Check targets are ranked models, verify every chosen model is free, build the budget."""
+    ranked = {m.name for m in models.by_role(LLMRole.RANKED)}
+    unknown = [t for t in targets if t not in ranked]
+    if unknown:
+        raise typer.BadParameter(
+            f"not ranked models in --models: {unknown}; ranked: {sorted(ranked)}"
+        )
+    chosen = [models.get(t) for t in targets] + models.by_role(LLMRole.JUDGE)
+    verified = run_async(verify_free(models, chosen, os.environ))
+    for (provider, model), evidence in verified.items():
+        console.print(f"free: {provider}/{model}: {evidence}", markup=False, emoji=False)
+    budget = Budget(models, UsageLedger(USAGE_DIR / "requests.jsonl"), run_label)
+    return budget, verified
+
+
+def _usage_rows(budget: Budget, planned: dict[str, int] | None, title: str) -> Table:
+    table = Table(title=title)
+    for column in (
+        "provider",
+        "model",
+        "planned" if planned is not None else "requests",
+        "used 24h",
+        "left",
+    ):
+        table.add_column(column)
+    for llm in budget.models.models:
+        count = (
+            (planned or {}).get(llm.name)
+            if planned is not None
+            else budget.this_run[(llm.provider, llm.model)]
+        )
+        if not count:
+            continue
+        left = budget.remaining(llm)
+        table.add_row(llm.provider, llm.model, str(count), str(left.used_24h), str(left.left))
+    return table
+
+
 @app.command()
 @handle_errors
 def run(
@@ -117,17 +175,73 @@ def run(
     ] = None,
     concurrency: Annotated[int | None, typer.Option(min=1)] = None,
     no_judge: Annotated[bool, typer.Option("--no-judge", help="Skip llm_judge graders.")] = False,
+    models: Annotated[
+        Path | None,
+        typer.Option(
+            help="config/models.yaml: ranked models as targets, its judge, free-tier guard."
+        ),
+    ] = None,
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Print planned requests per model; call nothing.")
+    ] = False,
+    label: Annotated[
+        str | None, typer.Option(help="Banner shown on every report, e.g. 'Preview: ...'.")
+    ] = None,
     config: ConfigOpt = None,
 ) -> None:
     """Run a pack against one or more targets, then write all reports."""
     base_dir, request = build_run_request(pack, target or [], repeats, resume, run_dir)
+    if label:
+        request = replace(request, label=label)
+    app_config = load_config(config)
+    budget: Budget | None = None
+    transport = None
+    if models is not None:
+        models_file = load_models_file(models)
+        app_config = apply_models_file(app_config, models_file)
+        names = list(request.target_names)
+        if resume:
+            store = JsonlResultStore(base_dir or app_config.run.output_dir)
+            names = store.load_manifest(request.run_id or "").targets
+        label = f"run-{request.run_id or 'new'}"
+        budget, verified = _guard(app_config, models_file, names, label)
+        transport = GuardedTransport(budget, verified)
+    elif dry_run:
+        raise typer.BadParameter("--dry-run needs --models (the free-tier caps live there)")
 
     async def go() -> None:
-        async with Container(load_config(config), no_judge=no_judge) as container:
-            with RichProgress() as progress:
-                outcome = await container.run_evaluation(base_dir, concurrency).execute(
-                    request, progress
+        async with Container(app_config, no_judge=no_judge, transport=transport) as container:
+            if dry_run:
+                plan = container.run_evaluation(base_dir, concurrency).plan(request)
+                judge = app_config.judge
+                planned = {name: calls for name, (calls, _) in plan.items()}
+                if judge is not None and not no_judge and budget is not None:
+                    judge_name = budget.models.by_role(LLMRole.JUDGE)[0].name
+                    planned[judge_name] = sum(j for _, j in plan.values())
+                assert budget is not None
+                console.print(_usage_rows(budget, planned, "Dry run: requests this run would make"))
+                console.print(
+                    "Planned = first attempts (each retry counts against the cap too; judge "
+                    "cache hits reduce it). The run stops cleanly at 'left' and resumes."
                 )
+                return
+            try:
+                with RichProgress() as progress:
+                    outcome = await container.run_evaluation(base_dir, concurrency).execute(
+                        request, progress
+                    )
+            except RunAbort as exc:
+                where = Path(base_dir or app_config.run.output_dir) / (exc.run_id or "?")
+                err_console.print(f"[bold yellow]Stopped:[/] {exc}")
+                err_console.print(
+                    f"Resume later with: trellis run --resume --run-dir {where} "
+                    + (f"--models {models}" if models else "")
+                )
+                raise typer.Exit(EXIT_ERROR) from exc
+            finally:
+                if budget is not None:
+                    append_run_log(USAGE_DIR / "runs.jsonl", budget)
+                    console.print(_usage_rows(budget, None, "Usage this run"))
             container.generate_report(base_dir).execute(outcome.manifest.run_id)
             out = container.result_store(base_dir).run_dir(outcome.manifest.run_id)
         console.print(summary_table(outcome.summary))

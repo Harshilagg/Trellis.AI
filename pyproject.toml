@@ -12,13 +12,14 @@ dependencies = [
     "jinja2>=3.1",
     "pyyaml>=6.0",
     "jsonschema>=4.22",
+    "pypdf>=7.4.2",
 ]
 
 [project.optional-dependencies]
 importers = ["datasets>=2.19"]
 
 [project.scripts]
-trellis = "trellis_evals.cli.main:app"
+trellis = "trellis_cli.main:app"
 
 [dependency-groups]
 dev = [
@@ -35,7 +36,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/trellis_evals"]
+packages = ["src/trellis_core", "src/trellis_evals", "src/trellis_data", "src/trellis_cli"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -58,8 +59,17 @@ ignore = ["RUF001", "RUF002", "RUF003"]
 python_version = "3.11"
 strict = true
 mypy_path = "src"
-files = ["src/trellis_evals/domain", "src/trellis_evals/application"]
+files = [
+    "src/trellis_core",
+    "src/trellis_evals/domain",
+    "src/trellis_evals/application",
+    "src/trellis_data",
+]
 plugins = ["pydantic.mypy"]
 
 [tool.ruff.format]
 exclude = ["*.md"]
+
+[[tool.mypy.overrides]]
+module = ["datasets", "datasets.*", "huggingface_hub", "huggingface_hub.*", "pypdf", "pypdf.*", "pyarrow", "pyarrow.*"]
+ignore_missing_imports = true

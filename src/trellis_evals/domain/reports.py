@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any
 
 from pydantic import Field
 
@@ -19,6 +20,7 @@ class RunManifest(Frozen):
     repeats: int = Field(ge=1)
     created_at: datetime
     judge: JudgeIdentity | None = None
+    label: str | None = None  # e.g. "Preview: 30 cases, wide confidence intervals"
 
 
 class Stats(Frozen):
@@ -40,6 +42,25 @@ class Stats(Frozen):
         """Passed / decided, or None if nothing was decided."""
         return self.passed / self.decided if self.decided else None
 
+    @property
+    def ci95(self) -> tuple[float, float] | None:
+        """95% Wilson score interval for the pass rate, or None if nothing was decided."""
+        return wilson_interval(self.passed, self.decided)
+
+
+Z_95 = 1.959963984540054
+
+
+def wilson_interval(passed: int, n: int, z: float = Z_95) -> tuple[float, float] | None:
+    """Wilson score interval: well-behaved for small n and rates near 0 or 1."""
+    if n <= 0:
+        return None
+    p = passed / n
+    denominator = 1 + z * z / n
+    centre = (p + z * z / (2 * n)) / denominator
+    half = z * ((p * (1 - p) / n + z * z / (4 * n * n)) ** 0.5) / denominator
+    return max(0.0, centre - half), min(1.0, centre + half)
+
 
 class TargetSummary(Frozen):
     """Aggregated metrics for one target in a run."""
@@ -48,6 +69,8 @@ class TargetSummary(Frozen):
     overall: Stats
     by_category: dict[str, Stats]
     by_grader: dict[str, Stats]
+    # metadata key (topic, language, ...) -> value -> stats; empty when the pack is unknown
+    by_metadata: dict[str, dict[str, Stats]] = Field(default_factory=dict)
     latency_p50_ms: float | None = None
     latency_p95_ms: float | None = None
     total_cost_usd: float | None = None
@@ -79,6 +102,7 @@ class RunReport(Frozen):
     results: list[CaseResult]
     case_inputs: dict[str, str] = Field(default_factory=dict)
     case_contexts: dict[str, list[str]] = Field(default_factory=dict)
+    case_metadata: dict[str, dict[str, Any]] = Field(default_factory=dict)
 
 
 class RenderedReport(Frozen):

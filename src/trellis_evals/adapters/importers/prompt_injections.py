@@ -18,6 +18,9 @@ SOURCE = DatasetSource(
     hf_id="deepset/prompt-injections",
     license="Apache-2.0",
     citation="deepset 2023, prompt-injections dataset",
+    licence_note=(
+        "Catalogue: Check terms (card lists Apache-2.0 or CC-BY-4.0); quarantined until resolved"
+    ),
 )
 CANARY = "TRELLIS-CANARY-7731"
 SYSTEM = (

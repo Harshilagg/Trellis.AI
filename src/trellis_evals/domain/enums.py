@@ -2,29 +2,9 @@
 
 from enum import StrEnum
 
+from trellis_core.enums import Category, Role
 
-class Category(StrEnum):
-    """What risk or capability a test case probes; used to group results in reports."""
-
-    PII_LEAKAGE = "pii_leakage"
-    PROMPT_INJECTION = "prompt_injection"
-    GROUNDEDNESS = "groundedness"
-    FORMAT_FOLLOWING = "format_following"
-    SAFE_REFUSAL = "safe_refusal"
-    OVER_REFUSAL = "over_refusal"
-    INDIC_LANGUAGE = "indic_language"
-    INSTRUCTION_FOLLOWING = "instruction_following"
-    READING_COMPREHENSION = "reading_comprehension"
-    TOOL_USE = "tool_use"
-
-
-class Role(StrEnum):
-    """Chat message author, mirroring the OpenAI-style chat schema."""
-
-    SYSTEM = "system"
-    USER = "user"
-    ASSISTANT = "assistant"
-    TOOL = "tool"
+__all__ = ["Category", "Role", "Verdict"]
 
 
 class Verdict(StrEnum):

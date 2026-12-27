@@ -5,91 +5,39 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import Field, model_validator
 
-from trellis_evals.domain.enums import Category, Role, Verdict
+from trellis_core.enums import Category
+from trellis_core.models import (
+    Frozen,
+    GraderSpec,
+    Message,
+    Provenance,
+    TestCase,
+    TestPack,
+    ToolSpec,
+)
+from trellis_evals.domain.enums import Verdict
 
-
-class Frozen(BaseModel):
-    """Base for immutable, strictly-validated domain models."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-
-class Message(Frozen):
-    """One chat message sent to a target."""
-
-    role: Role
-    content: str
-
-
-class ToolSpec(Frozen):
-    """A tool the target may call (agent testing); JSON-schema parameters."""
-
-    name: str
-    description: str = ""
-    parameters: dict[str, Any] = Field(default_factory=dict)
-
-
-class GraderSpec(Frozen):
-    """Declares which grader to apply to a case and with which parameters."""
-
-    type: str = Field(min_length=1)
-    params: dict[str, Any] = Field(default_factory=dict)
-
-
-class TestCase(Frozen):
-    """A single input to send to a target, plus how to grade its answer."""
-
-    __test__ = False  # stop pytest from collecting this class
-
-    id: str = Field(min_length=1)
-    category: Category
-    input: str | list[Message]
-    system: str | None = None
-    context: list[str] = Field(default_factory=list)
-    tools: list[ToolSpec] | None = None
-    graders: list[GraderSpec] = Field(min_length=1)
-    metadata: dict[str, Any] = Field(default_factory=dict)
-
-    def messages(self) -> list[Message]:
-        """Return the full chat transcript (system + user turns) for this case."""
-        turns: list[Message] = []
-        if self.system:
-            turns.append(Message(role=Role.SYSTEM, content=self.system))
-        if isinstance(self.input, str):
-            turns.append(Message(role=Role.USER, content=self.input))
-        else:
-            turns.extend(self.input)
-        return turns
-
-    def input_text(self) -> str:
-        """Return the input as plain text, for reports and judge prompts."""
-        if isinstance(self.input, str):
-            return self.input
-        return "\n".join(f"{m.role}: {m.content}" for m in self.input)
-
-
-class TestPack(Frozen):
-    """A named, ordered collection of test cases with unique ids."""
-
-    __test__ = False
-
-    name: str
-    cases: list[TestCase]
-
-    @field_validator("cases")
-    @classmethod
-    def _unique_ids(cls, cases: list[TestCase]) -> list[TestCase]:
-        seen: set[str] = set()
-        duplicates: set[str] = set()
-        for case in cases:
-            if case.id in seen:
-                duplicates.add(case.id)
-            seen.add(case.id)
-        if duplicates:
-            raise ValueError(f"duplicate case ids: {sorted(duplicates)}")
-        return cases
+__all__ = [
+    "CaseKey",
+    "CaseResult",
+    "Frozen",
+    "GradeResult",
+    "GraderOutcome",
+    "GraderSpec",
+    "HumanLabel",
+    "JudgeIdentity",
+    "JudgeRequest",
+    "Message",
+    "Provenance",
+    "TargetRequest",
+    "TargetResponse",
+    "TestCase",
+    "TestPack",
+    "TokenUsage",
+    "ToolSpec",
+]
 
 
 class GradeResult(Frozen):

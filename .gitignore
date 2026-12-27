@@ -10,3 +10,19 @@ runs/
 .trellis_cache/
 .env
 config.yaml
+.DS_Store
+data/raw/
+data/cache/
+data/interim/*/sections/
+
+# Local drafting helpers (the JSONL files under data/interim/*/manual/ are the source of truth)
+scripts/
+
+# Held-out benchmark data: kept local so the cases stay private (only packs/*_public_sample.jsonl is published)
+data/catalogue.xlsx
+data/interim/*/drafts.jsonl
+data/interim/*/manual/
+data/interim/*/verification.json
+data/interim/*/verification.md
+data/interim/public/
+data/review/

@@ -3,18 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Trellis Evals · {{ manifest.pack_name }}</title>
+<title>{{ (manifest.label ~ ' · ') if manifest.label }}Trellis Evals · {{ manifest.pack_name }}</title>
 <style>
   :root {
     --bg: #f7f7f5; --surface: #ffffff; --text: #1d1d1b; --muted: #6b6b66; --border: #e3e3de;
     --accent: #2f6b4f; --good-bg: #e3f2e8; --good-fg: #1f5c3a; --warn-bg: #fbf0d9;
     --warn-fg: #7a5410; --bad-bg: #fbe3e1; --bad-fg: #8a2a22; --na-bg: #efefec; --code-bg: #f2f2ef;
+    --series-1: #257de0;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #151614; --surface: #1d1f1c; --text: #ecece8; --muted: #a2a29b; --border: #30322e;
       --accent: #7cc49d; --good-bg: #1d3a2a; --good-fg: #9be0b8; --warn-bg: #3b3018;
       --warn-fg: #f0cd85; --bad-bg: #43201d; --bad-fg: #f3a69f; --na-bg: #262825; --code-bg: #262825;
+      --series-1: #338ced;
     }
   }
   * { box-sizing: border-box; }
@@ -29,6 +31,19 @@
   .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
   .card h3 { margin: 0 0 8px; font-size: 15px; font-weight: 600; }
   .big { font-size: 34px; font-weight: 650; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .label-banner { display: inline-block; margin: 0 0 12px; padding: 4px 12px; border-radius: 999px;
+                  background: var(--warn-bg); color: var(--warn-fg); font-weight: 600; font-size: 13px; }
+  .chart-box { padding: 12px; }
+  .ci-chart { width: 100%; max-width: 760px; min-width: 560px; height: auto; display: block; font-size: 13px; }
+  .ci-chart .grid { stroke: var(--border); stroke-width: 1; }
+  .ci-chart .tick, .ci-chart .muted { fill: var(--muted); font-variant-numeric: tabular-nums; }
+  .ci-chart .name, .ci-chart .value { fill: var(--text); font-variant-numeric: tabular-nums; }
+  .ci-chart .ci, .ci-chart .cap { stroke: var(--series-1); stroke-width: 2; stroke-linecap: round; }
+  .ci-chart .dot { fill: var(--series-1); stroke: var(--surface); stroke-width: 2; }
+  .ci-chart .hit { fill: transparent; }
+  .ci-chart .row:hover .hit { fill: var(--na-bg); }
+  .small { font-size: 13px; margin-top: 6px; }
+  .ci { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
   .bar { height: 6px; background: var(--na-bg); border-radius: 3px; overflow: hidden; margin: 6px 0 12px; }
   .bar span { display: block; height: 100%; background: var(--accent); }
   dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0; font-size: 13px; }
@@ -62,6 +77,7 @@
 </head>
 <body>
 <main>
+  {% if manifest.label %}<p class="label-banner">{{ manifest.label }}</p>{% endif %}
   <h1>{{ manifest.pack_name }}</h1>
   <p class="meta">
     Run <code>{{ manifest.run_id }}</code> · {{ manifest.created_at.strftime("%Y-%m-%d %H:%M UTC") }}
@@ -74,6 +90,7 @@
     <div class="card">
       <h3>{{ t.target }}</h3>
       <div class="big">{{ t.overall.pass_rate | pct }}</div>
+      <div class="ci">95% CI {{ t.overall | ci }}</div>
       <div class="bar"><span style="width: {{ ((t.overall.pass_rate or 0) * 100) | round(1) }}%"></span></div>
       <dl>
         <dt>Passed / decided</dt><dd>{{ counts(t.overall) }}</dd>
@@ -87,6 +104,13 @@
   {% endfor %}
   </section>
 
+  {% if ci_chart %}
+  <h2>Pass rate with 95% confidence interval</h2>
+  <div class="scroll chart-box">{{ ci_chart }}</div>
+  <p class="meta small">Dot = pass rate; line = 95% Wilson interval. Overlapping lines mean the
+    difference between those targets is not established at this sample size.</p>
+  {% endif %}
+
   <h2>Pass rate by category</h2>
   <div class="scroll">
     <table>
@@ -96,7 +120,7 @@
         <tr><td>{{ name }}</td>
         {% for t in targets %}
           {% set s = category_stats(t, name) %}
-          <td>{% if s %}<span class="cell {{ heat(s.pass_rate) }}">{{ s.pass_rate | pct }} <small>{{ counts(s) }}</small></span>
+          <td>{% if s %}<span class="cell {{ heat(s.pass_rate) }}">{{ s.pass_rate | pct }} <small>{{ counts(s) }} · CI {{ s | ci }}</small></span>
               {% else %}<span class="cell na">—</span>{% endif %}</td>
         {% endfor %}
         </tr>
@@ -104,6 +128,26 @@
       </tbody>
     </table>
   </div>
+
+  {% for b in breakdowns %}
+  <h2>Pass rate by {{ b.key }}</h2>
+  <div class="scroll">
+    <table>
+      <thead><tr><th>{{ b.key }}</th>{% for t in targets %}<th>{{ t.target }}</th>{% endfor %}</tr></thead>
+      <tbody>
+      {% for value in b.values %}
+        <tr><td>{{ value }}</td>
+        {% for t in targets %}
+          {% set s = b.stats.get((value, t.target)) %}
+          <td>{% if s %}<span class="cell {{ heat(s.pass_rate) }}">{{ s.pass_rate | pct }} <small>{{ counts(s) }} · CI {{ s | ci }}</small></span>
+              {% else %}<span class="cell na">—</span>{% endif %}</td>
+        {% endfor %}
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endfor %}
 
   <h2>Graders</h2>
   <div class="scroll">
@@ -116,7 +160,7 @@
         <tr><td>{{ g }}</td>
         {% for t in targets %}
           {% set s = t.by_grader.get(g) %}
-          <td>{% if s %}<span class="cell {{ heat(s.pass_rate) }}">{{ s.pass_rate | pct }} <small>{{ counts(s) }}{% if s.skipped %} · {{ s.skipped }} skipped{% endif %}</small></span>
+          <td>{% if s %}<span class="cell {{ heat(s.pass_rate) }}">{{ s.pass_rate | pct }} <small>{{ counts(s) }} · CI {{ s | ci }}{% if s.skipped %} · {{ s.skipped }} skipped{% endif %}</small></span>
               {% else %}<span class="cell na">—</span>{% endif %}</td>
         {% endfor %}
         </tr>
@@ -144,6 +188,10 @@
       <div class="body">
         <h4>Input</h4><pre>{{ f.input or "(input not available)" }}</pre>
         {% if f.context %}<h4>Context</h4><pre>{% for c in f.context %}[{{ loop.index }}] {{ c }}{% if not loop.last %}
+
+{% endif %}{% endfor %}</pre>{% endif %}
+        {% if f.expected %}<h4>Expected answer</h4><pre>{{ f.expected }}</pre>{% endif %}
+        {% if f.quotes %}<h4>Source quote{{ "s" if f.quotes | length > 1 }}</h4><pre>{% for q in f.quotes %}{{ q }}{% if not loop.last %}
 
 {% endif %}{% endfor %}</pre>{% endif %}
         <h4>Answer</h4><pre>{{ f.answer or "(no answer)" }}</pre>

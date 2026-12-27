@@ -8,6 +8,7 @@ from typing import Any
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
+from trellis_core.llm_models import LLMRole, ModelsFile
 from trellis_evals.adapters.targets.cost import Price
 from trellis_evals.domain.errors import ConfigError
 
@@ -51,6 +52,7 @@ class JudgeConfig(_Strict):
     timeout_s: float = Field(default=60.0, gt=0)
     max_attempts: int = Field(default=3, ge=1)
     json_mode: bool = True
+    params: dict[str, Any] = Field(default_factory=dict)  # extra request params
 
 
 class RunConfig(_Strict):
@@ -89,3 +91,40 @@ def load_config(path: Path | None = None) -> AppConfig:
         return AppConfig.model_validate(raw)
     except (yaml.YAMLError, ValidationError) as exc:
         raise ConfigError(f"{chosen}: {exc}") from exc
+
+
+def apply_models_file(config: AppConfig, models: ModelsFile) -> AppConfig:
+    """Targets = the models file's `ranked` models; judge = its `judge` model.
+
+    Nothing else from the file can be a target, so cross-check models can't be ranked by
+    accident. Retries stay low: every attempt counts against the free daily caps.
+    """
+    targets: dict[str, TargetConfig] = {}
+    for llm in models.by_role(LLMRole.RANKED):
+        provider = models.providers[llm.provider]
+        targets[llm.name] = TargetConfig(
+            type="openai_compatible",
+            timeout_s=120.0,
+            max_attempts=2,
+            base_url=provider.base_url,
+            model=llm.model,
+            api_key_env=provider.api_key_env,
+            params=dict(llm.params),
+        )
+    judges = models.by_role(LLMRole.JUDGE)
+    judge = None
+    if judges:
+        llm = judges[0]
+        provider = models.providers[llm.provider]
+        params = dict(llm.params)
+        json_mode = bool(params.pop("json_mode", False))
+        judge = JudgeConfig(
+            base_url=provider.base_url,
+            model=llm.model,
+            api_key_env=provider.api_key_env,
+            timeout_s=120.0,
+            max_attempts=2,
+            json_mode=json_mode,
+            params=params,
+        )
+    return config.model_copy(update={"targets": {**targets}, "judge": judge})
