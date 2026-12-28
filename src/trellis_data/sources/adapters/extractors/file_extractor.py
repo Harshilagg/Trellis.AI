@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from trellis_data.domain.models import DocumentSpec, Section
-from trellis_data.sources.adapters.extractors.loaders import load_text
+from trellis_data.domain.models import DocumentSpec, Section, SourceFormat
+from trellis_data.sources.adapters.extractors.loaders import load_records, load_text
 from trellis_data.sources.splitting import split_sections
 
 
@@ -17,4 +17,7 @@ class FileDocumentExtractor:
 
     def extract(self, spec: DocumentSpec) -> list[Section]:
         """Load and split one document."""
-        return split_sections(load_text(self._root / spec.path, spec.format), spec)
+        path = self._root / spec.path
+        if spec.format is SourceFormat.RECORDS:
+            return load_records(path, spec)
+        return split_sections(load_text(path, spec.format), spec)

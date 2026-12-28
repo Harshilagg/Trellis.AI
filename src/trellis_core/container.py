@@ -31,8 +31,8 @@ from trellis_core.ports.evaluation import Clock, Grader, Judge, Target
 from trellis_core.registry import GraderRegistry, Registry
 from trellis_core.reporting import BUILTIN_REPORTERS
 from trellis_core.storage.csv_label_reader import CsvLabelSource
-from trellis_core.storage.jsonl_pack_repository import JsonlPackRepository
 from trellis_core.storage.jsonl_result_store import JsonlResultStore
+from trellis_core.storage.pack_sources import PackSources
 from trellis_core.storage.sqlite_cache import SqliteCache
 from trellis_core.system.clock import SystemClock
 from trellis_core.targets import BUILTIN_TARGETS
@@ -156,7 +156,7 @@ class EngineContainer:
     # ----- use cases -----------------------------------------------------------------------
     def validate_pack(self) -> ValidatePack:
         """ValidatePack wired with the JSONL repository and grader registry."""
-        return ValidatePack(JsonlPackRepository(), self.build_grader)
+        return ValidatePack(PackSources(), self.build_grader)
 
     def run_evaluation(
         self, base_dir: Path | None = None, concurrency: int | None = None
@@ -183,7 +183,7 @@ class EngineContainer:
     def generate_report(self, base_dir: Path | None = None) -> GenerateReport:
         """GenerateReport wired with every built-in reporter."""
         reporters = [build() for _, build in BUILTIN_REPORTERS]
-        return GenerateReport(self.result_store(base_dir), JsonlPackRepository(), reporters)
+        return GenerateReport(self.result_store(base_dir), PackSources(), reporters)
 
     def calibrate_judge(self, base_dir: Path | None = None) -> CalibrateJudge:
         """CalibrateJudge reading human labels from CSV."""

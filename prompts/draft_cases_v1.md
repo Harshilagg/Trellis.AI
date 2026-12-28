@@ -8,7 +8,8 @@ Sections of source documents, one JSON object per line:
 `{doc_id, section_id, title, text, effective_date, flags, domain_fields}`.
 
 ## Output
-One JSON object per line, nothing else. Fields:
+One line per case, nothing else: `{"home": "sector.subsector.task", "case": {...}}`. The
+home must exist in `src/trellis_data/taxonomy/`. Fields of `case`:
 
 | field | rule |
 |---|---|

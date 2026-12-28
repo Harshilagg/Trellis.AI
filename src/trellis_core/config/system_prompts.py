@@ -30,4 +30,5 @@ def system_prompt_for(pack: Path, path: Path = SYSTEM_PROMPTS_PATH) -> str | Non
         prompts = TypeAdapter(list[SystemPrompt]).validate_python(raw)
     except (yaml.YAMLError, ValidationError) as exc:
         raise ConfigError(f"{path}: {exc}") from exc
-    return next((p.text for p in prompts if fnmatch(pack.stem, p.packs)), None)
+    name = pack.name.partition(":")[2].partition("@")[0] or pack.stem  # shared:<name>@<version>
+    return next((p.text for p in prompts if fnmatch(name, p.packs)), None)

@@ -52,15 +52,6 @@ class SectionStore(Protocol):
         ...
 
 
-class CaseDrafter(Protocol):
-    """Produces draft cases from sections. Swapping drafters is the only change needed to
-    move from hand-written cases to model-drafted ones."""
-
-    def draft(self, domain: DomainConfig, sections: Sequence[Section]) -> list[DraftCase]:
-        """Return draft cases for the domain."""
-        ...
-
-
 class CaseStore(Protocol):
     """Persists draft cases."""
 
@@ -74,7 +65,7 @@ class CaseStore(Protocol):
 
 
 class ChatModel(Protocol):
-    """A chat model (used by LLMDrafter and cross-checking)."""
+    """A chat model (used by cross-checking)."""
 
     @property
     def name(self) -> str:
@@ -206,16 +197,4 @@ class SharedCaseRepository(CaseRepository, Protocol):
 
     def write_summaries(self) -> None:
         """Recount the summaries kept beside the cases."""
-        ...
-
-    def flat_cases(self) -> list[StoredCase]:
-        """Cases still in the first layout, cases/{case_id}."""
-        ...
-
-    def copy_flat(self) -> None:
-        """Copy cases of the first layout, with their revisions, into their task folders."""
-        ...
-
-    def delete_flat(self) -> None:
-        """Delete the first layout, but only cases whose copy is identical."""
         ...

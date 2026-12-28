@@ -6,13 +6,9 @@ Purity:    in core, `domain`, `ports` and `stats` do no I/O; in products, I/O li
 """
 
 import ast
-import importlib
-import warnings
 from pathlib import Path
 
 import pytest
-
-from trellis_core import _compat
 
 SRC = Path(__file__).parents[2] / "src"
 CORE = "trellis_core"
@@ -89,20 +85,3 @@ def test_product_io_stays_in_adapters(package: str) -> None:
         if set(inner.parts[:-1]) & IO_FOLDERS or inner.name in IO_FILES:
             continue
         assert not io_violations(path), f"{path.relative_to(SRC)}: {io_violations(path)}"
-
-
-def test_no_module_uses_an_old_import_path() -> None:
-    for package in PACKAGES:
-        for path in python_files(package):
-            stale = [m for m in imported_modules(path) if _compat.new_name(m)]
-            assert not stale, f"{path.relative_to(SRC)} still imports {stale}"
-
-
-@pytest.mark.parametrize("old", sorted(_compat.MOVED))
-def test_old_import_paths_give_the_same_module(old: str) -> None:
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", DeprecationWarning)
-        module = importlib.import_module(old)
-    assert module is importlib.import_module(_compat.MOVED[old])
-    assert module.__spec__ is not None
-    assert module.__spec__.name == _compat.MOVED[old]

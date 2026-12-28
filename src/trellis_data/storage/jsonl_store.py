@@ -9,9 +9,10 @@ from typing import TypeVar
 
 from pydantic import BaseModel, ValidationError
 
-from trellis_core.domain.cases import TestCase
+from trellis_core.domain.cases import Frozen, TestCase
 from trellis_data.domain.errors import DraftError
 from trellis_data.domain.models import DraftCase, Section
+from trellis_data.domain.tags import StoredCase
 
 M = TypeVar("M", bound=BaseModel)
 MAX_REPORTED = 25
@@ -52,6 +53,27 @@ def read_jsonl(path: Path, model: type[M]) -> list[M]:
     return items
 
 
+class CheckedOut(Frozen):
+    """A stored case being edited, with the version the edit started from."""
+
+    base: str  # record hash
+    case: DraftCase
+
+
+def write_checkout(path: Path, cases: Sequence[StoredCase]) -> None:
+    """Write cases for editing, readable only by you."""
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    write_jsonl(path, [CheckedOut(base=c.record_hash, case=c.case) for c in cases])
+    path.chmod(0o600)
+
+
+def read_checkout(path: Path) -> list[CheckedOut]:
+    """Read an edited file back."""
+    if not path.is_file():
+        raise DraftError(f"no such file: {path}")
+    return read_jsonl(path, CheckedOut)
+
+
 class JsonlSectionStore:
     """Sections at <interim>/<domain>/sections/<doc_id>.sections.jsonl."""
 
@@ -71,22 +93,6 @@ class JsonlSectionStore:
         for path in sorted(self._dir(domain).glob("*.sections.jsonl")):
             sections.extend(read_jsonl(path, Section))
         return sections
-
-
-class JsonlCaseStore:
-    """Draft cases at <interim>/<domain>/drafts.jsonl."""
-
-    def __init__(self, interim: Path) -> None:
-        self._interim = interim
-
-    def save(self, domain: str, cases: Sequence[DraftCase]) -> None:
-        """Replace the domain's drafts."""
-        write_jsonl(self._interim / domain / "drafts.jsonl", cases)
-
-    def load(self, domain: str) -> list[DraftCase]:
-        """The domain's drafts ([] if none yet)."""
-        path = self._interim / domain / "drafts.jsonl"
-        return read_jsonl(path, DraftCase) if path.exists() else []
 
 
 class JsonlPublicCaseStore:

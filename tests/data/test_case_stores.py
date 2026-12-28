@@ -25,10 +25,8 @@ from trellis_data.storage.firestore_store import (
     FirestoreBudget,
     FirestoreStore,
     check_storable,
-    to_document,
 )
 from trellis_data.storage.local_store import LocalJsonStore
-from trellis_data.sync.migrate_layout import MigrateLayout
 from trellis_data.sync.push_cases import PushCases
 
 NOON = datetime(2026, 12, 28, 20, tzinfo=UTC)  # noon in US Pacific time
@@ -114,11 +112,12 @@ def test_a_change_between_reading_and_saving_is_a_conflict() -> None:
 def test_the_write_cap_is_shared_and_stops_before_writing() -> None:
     client = FakeClient()
     firestore_store(client, writes=5).upsert_many([stored("c-1"), stored("c-2")], {})
-    assert client.rows["usage/2026-12-28"][0]["writes"] == client.writes == 3
+    # two cases, their task's change counter and the usage counter
+    assert client.rows["usage/2026-12-28"][0]["writes"] == client.writes == 4
     second_person = firestore_store(client, writes=5)
     with pytest.raises(StorageCapReached, match="writes"):
         second_person.upsert_many([stored("c-3"), stored("c-4"), stored("c-5")], {})
-    assert client.writes == 3
+    assert client.writes == 4
 
 
 def test_the_delete_cap_stops_the_whole_move() -> None:
@@ -202,52 +201,6 @@ def test_summaries_count_every_task_even_empty_ones() -> None:
     assert [c.id for c in store.query()] == ["c-1", "c-2"]  # summaries are not cases
 
 
-def _old_layout(client: FakeClient, *cases: StoredCase) -> None:
-    batch = client.batch()
-    for c in cases:
-        ref = client.document(f"cases/{c.id}")
-        batch.set(ref, to_document(c))
-        batch.set(ref.collection("revisions").document("old"), {"case": {"v": 1}})
-    batch.commit(1)
-
-
-def test_migration_copies_verifies_and_deletes() -> None:
-    client = FakeClient()
-    store = firestore_store(client)
-    cases = [stored("c-1"), stored("c-2", task="prices")]
-    _old_layout(client, *cases)
-    migration = MigrateLayout(store)
-    before = dict(client.rows)
-    plan = migration.plan()
-    assert (len(plan.flat), plan.already_moved, client.rows) == (2, 0, before)
-    push = PushCases(store).plan(cases, {})
-    assert (push.old_layout, push.unchanged) == (2, 2)
-    with pytest.raises(StorageError, match="migrate-layout"):
-        PushCases(store).apply(push)
-    migration.apply()
-    assert store.query() == cases
-    assert store.flat_cases() == []
-    assert f"{SEEDS}/items/c-1/revisions/old" in client.rows
-    assert not any(p.startswith("cases/c-") for p in client.rows)
-    migration.apply()  # nothing left to do
-
-
-def test_migration_deletes_nothing_if_a_copy_differs() -> None:
-    client = FakeClient()
-    store = firestore_store(client)
-    _old_layout(client, stored("c-1"), stored("c-2"))
-    store.copy_flat()
-    data, version = client.rows[f"{SEEDS}/items/c-2"]
-    client.rows[f"{SEEDS}/items/c-2"] = ({**data, "case": {**data["case"], "domain": "x"}}, version)
-    with pytest.raises(StorageError, match="nothing deleted"):
-        store.delete_flat()
-    assert len(store.flat_cases()) == 2
-    client.rows.pop(f"{SEEDS}/items/c-2")
-    store.copy_flat()  # a second run finishes an interrupted copy
-    store.delete_flat()
-    assert store.flat_cases() == []
-
-
 def test_restricted_means_never_public_or_sold_with_short_quotes() -> None:
     store = firestore_store(FakeClient())
     secret = stored("c-9", restricted=True)
@@ -275,7 +228,9 @@ def test_push_plans_without_writing_and_repeats_as_a_no_op() -> None:
     assert client.rows["sources/rules"][0] == {"title": "Rules"}
     assert client.rows[SEEDS][0]["cases"] == 2
     again = push.plan([stored("c-1", expected_answer="5 days")], documents)
-    assert (len(again.create), len(again.update), again.remote_only) == (0, 1, ["c-2"])
+    assert (again.create, again.differ) == ([], ["c-1"])
+    with pytest.raises(StorageError, match="other content"):
+        push.apply(again)
     assert push.plan(cases, {}).unchanged == 2
 
 

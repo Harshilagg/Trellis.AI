@@ -26,6 +26,7 @@ from trellis_core.guard.llm_guard import (
     UsageLedger,
     check_env_file,
     provider_keys,
+    token_wait,
     verify_free,
 )
 from trellis_core.guard.llm_models import ModelsFile
@@ -366,3 +367,11 @@ def test_a_skip_survives_a_restart_and_ends_the_next_day(tmp_path: Path) -> None
     assert "HTTP 503" in (again.skipped("or", "b:free") or "")
     clock[0] += timedelta(days=1)
     assert again.skipped("or", "b:free") is None
+
+
+def test_waits_until_the_next_request_fits_the_token_limit() -> None:
+    headers = {"x-ratelimit-limit-tokens": "8000", "x-ratelimit-remaining-tokens": "2000"}
+    body = {"max_completion_tokens": 4000, "messages": []}
+    assert 15 <= token_wait(headers, body) <= 16  # 2,000 short, refilled at 133 a second
+    assert token_wait({**headers, "x-ratelimit-remaining-tokens": "7000"}, body) == 0
+    assert token_wait({}, body) == 0  # providers that don't report it

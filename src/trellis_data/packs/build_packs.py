@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import random
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 
 from trellis_core.domain.cases import TestCase
+from trellis_data.domain.errors import TagError
 from trellis_data.domain.models import CONFIDENTIAL, DraftCase, ReviewStatus
 from trellis_data.packs.packing import to_test_case
 from trellis_data.ports import CaseStore, DomainConfigLoader
@@ -52,11 +53,14 @@ class BuildPublicSample:
         cases: CaseStore,
         terms: Mapping[str, tuple[str, str]],  # doc_id -> (publisher, reuse terms)
         seed: int,
+        public_ids: Collection[str] = (),
     ) -> None:
+        """public_ids: cases already in the public pool. If there are any, they are the sample."""
         self._configs = configs
         self._cases = cases
         self._terms = terms
         self._seed = seed
+        self._public_ids = frozenset(public_ids)
 
     def execute(self, domain: str, n: int = PUBLIC_SAMPLE_SIZE) -> list[TestCase]:
         """Pick n cases; topics in proportion to the domain's weights."""
@@ -69,6 +73,12 @@ class BuildPublicSample:
             and c.source.doc_id not in restricted  # never public, whatever the case says
             and c.review_status is not ReviewStatus.REJECTED
         ]
+        if self._public_ids:
+            chosen = [c for c in eligible if c.id in self._public_ids]
+            missing = sorted(self._public_ids - {c.id for c in chosen})
+            if missing:
+                raise TagError(f"in the public pool but not allowed to be public: {missing[:10]}")
+            return [self._licensed(c) for c in sorted(chosen, key=lambda c: c.id)]
         by_topic: dict[str, list[DraftCase]] = {}
         for case in sorted(eligible, key=lambda c: c.id):
             by_topic.setdefault(case.category, []).append(case)

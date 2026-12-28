@@ -50,10 +50,16 @@ class YamlDomainConfigLoader:
             raise DomainConfigError(f"unknown domain {domain!r}: no folder {folder}")
         docs_file = _yaml(folder / "documents.yaml")
         presets = docs_file.get("split_presets") or {}
-        documents = [
+        documents: list[Any] = [
             _resolve_split(d, presets, folder / "documents.yaml")
             for d in docs_file.get("documents") or []
         ]
+        for owner, ids in (docs_file.get("shared_documents") or {}).items():
+            owned = {d.doc_id: d for d in self.load(owner).documents}
+            unknown = sorted(set(ids) - set(owned))
+            if unknown:
+                raise DomainConfigError(f"{folder}: {owner} has no documents {unknown}")
+            documents += [owned[i].model_copy(update={"shared_from": owner}) for i in ids]
         rules_path = folder / "rules.md"
         try:
             return DomainConfig(

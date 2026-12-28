@@ -13,13 +13,15 @@ class RuntimeSettings(Frozen):
 
     home: Path = Path.home() / ".trellis"
     firestore_credentials: Path | None = None
+    offline: bool = False  # read cases from the local cache only
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> RuntimeSettings:
-        """Read TRELLIS_HOME and TRELLIS_FIRESTORE_CREDENTIALS."""
+        """Read TRELLIS_HOME, TRELLIS_FIRESTORE_CREDENTIALS and TRELLIS_OFFLINE."""
         home = env.get("TRELLIS_HOME", "").strip()
         credentials = env.get("TRELLIS_FIRESTORE_CREDENTIALS", "").strip()
         return cls(
             home=Path(home).expanduser() if home else Path.home() / ".trellis",
             firestore_credentials=Path(credentials).expanduser() if credentials else None,
+            offline=env.get("TRELLIS_OFFLINE", "").strip() in ("1", "true"),
         )

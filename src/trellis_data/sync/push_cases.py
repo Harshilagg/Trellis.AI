@@ -1,4 +1,4 @@
-"""Use case: push tagged cases to the shared store."""
+"""Use case: add new cases to the shared store."""
 
 from __future__ import annotations
 
@@ -16,18 +16,15 @@ class PushPlan:
     """What a push would do. Making a plan writes nothing."""
 
     create: list[StoredCase]
-    update: list[StoredCase]
+    differ: list[str]  # stored with other content; a push never overwrites those
     unchanged: int
-    remote_only: list[str]  # in the shared store but not here; never deleted
-    old_layout: int  # cases that must be migrated before anything is pushed
     seen: Mapping[str, str]
     documents: Mapping[str, Mapping[str, Mapping[str, Any]]]  # collection -> id -> data
 
     @property
     def max_writes(self) -> int:
-        """Upper bound: an update may also save the old version."""
-        extra = sum(len(d) for d in self.documents.values())
-        return len(self.create) + 2 * len(self.update) + extra
+        """How many documents it writes, besides counters and summaries."""
+        return len(self.create) + sum(len(d) for d in self.documents.values())
 
 
 class PushCases:
@@ -41,25 +38,26 @@ class PushCases:
         cases: Sequence[StoredCase],
         documents: Mapping[str, Mapping[str, Mapping[str, Any]]],
     ) -> PushPlan:
-        """Compare the cases with what is stored, in either layout (reads only)."""
-        flat = {c.id: c.record_hash for c in self._shared.flat_cases()}
-        seen = {**flat, **self._shared.record_hashes()}
+        """Compare the cases with what is stored (reads only)."""
+        seen = self._shared.record_hashes()
         changed = [c for c in cases if seen.get(c.id) != c.record_hash]
         return PushPlan(
             create=[c for c in changed if c.id not in seen],
-            update=[c for c in changed if c.id in seen],
+            differ=[c.id for c in changed if c.id in seen],
             unchanged=len(cases) - len(changed),
-            remote_only=sorted(set(seen) - {c.id for c in cases}),
-            old_layout=len(flat),
             seen=seen,
             documents=documents,
         )
 
     def apply(self, plan: PushPlan) -> None:
-        """Write the plan. Stopping halfway is safe: run the push again to finish."""
-        if plan.old_layout:
-            raise StorageError("run `trellis data migrate-layout` before pushing")
+        """Write the plan, then read it back. Stopping halfway is safe: push again to finish."""
+        if plan.differ:
+            raise StorageError(f"already stored with other content: {plan.differ[:10]}")
         for collection, documents in plan.documents.items():
             self._shared.put_documents(collection, documents)
-        self._shared.upsert_many([*plan.create, *plan.update], plan.seen)
+        self._shared.upsert_many(plan.create, plan.seen)
         self._shared.write_summaries()
+        stored = self._shared.get([c.id for c in plan.create])
+        wrong = [c.id for c in plan.create if stored.get(c.id) != c]
+        if wrong:
+            raise StorageError(f"these cases did not read back the same: {wrong[:10]}")

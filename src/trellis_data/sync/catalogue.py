@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from trellis_data.domain.models import ReviewStatus
-from trellis_data.domain.tags import Pool, StoredCase, Taxonomy, Use
+from trellis_data.domain.tags import Pool, StoredCase, Taxonomy, not_scorable
 
 
 @dataclass(frozen=True)
@@ -19,7 +19,8 @@ class CatalogueRow:
     task: str
     status: str  # active | later
     cases: int
-    scorable: int  # not rejected, not reference, not for sale
+    drafts: int
+    scorable: int  # not a draft, rejected, reference or for sale
     public: int
     restricted: int
 
@@ -33,11 +34,8 @@ def catalogue(cases: Sequence[StoredCase], taxonomy: Taxonomy) -> list[Catalogue
         counts[(*where, "cases")] += 1
         counts[(*where, "public")] += t.pool is Pool.PUBLIC
         counts[(*where, "restricted")] += t.restricted
-        counts[(*where, "scorable")] += (
-            t.use is Use.SCORING
-            and t.pool is not Pool.FOR_SALE
-            and t.review_status is not ReviewStatus.REJECTED
-        )
+        counts[(*where, "drafts")] += t.review_status is ReviewStatus.DRAFT
+        counts[(*where, "scorable")] += not_scorable(t) is None
     return [
         CatalogueRow(
             sector=sector.sector,
@@ -45,6 +43,7 @@ def catalogue(cases: Sequence[StoredCase], taxonomy: Taxonomy) -> list[Catalogue
             task=task,
             status=sub.status,
             cases=counts[(sector.sector, name, task, "cases")],
+            drafts=counts[(sector.sector, name, task, "drafts")],
             scorable=counts[(sector.sector, name, task, "scorable")],
             public=counts[(sector.sector, name, task, "public")],
             restricted=counts[(sector.sector, name, task, "restricted")],

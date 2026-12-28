@@ -15,7 +15,7 @@ from trellis_data.quality.adapters.crosscheck_store import JsonlCrossCheckStore
 from trellis_data.quality.adapters.csv_review import CsvReviewSheet
 from trellis_data.quality.crosscheck import Flag, GradeRecord, case_flags, graders_hash
 from trellis_data.quality.export_review import ExportPackReview
-from trellis_data.storage.jsonl_store import JsonlCaseStore
+from trellis_data.storage.shared_cases import MemoryCases
 
 
 def _result(*grades: GraderOutcome) -> CaseResult:
@@ -58,8 +58,7 @@ def test_cross_check_ignores_optional_misses() -> None:
 
 
 def _export(tmp_path: Path, cases: list[DraftCase]) -> tuple[ExportPackReview, CsvReviewSheet]:
-    store = JsonlCaseStore(tmp_path)
-    store.save("bfsi", cases)
+    store = MemoryCases([c.model_copy(update={"domain": "bfsi"}) for c in cases])
     sheet = CsvReviewSheet(tmp_path / "pack.csv")
     return ExportPackReview(store, JsonlCrossCheckStore(tmp_path / "cc"), sheet), sheet
 

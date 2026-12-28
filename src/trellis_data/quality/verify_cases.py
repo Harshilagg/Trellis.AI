@@ -1,9 +1,10 @@
-"""Use case: verify drafts against their sources and the target mix (verify)."""
+"""Use case: verify cases against their sources and the target mix (verify)."""
 
 from __future__ import annotations
 
 from collections import Counter
 
+from trellis_data.domain.models import ReviewStatus
 from trellis_data.ports import (
     CaseGrader,
     CaseStore,
@@ -40,7 +41,7 @@ class VerifyCases:
         self._grader = grader
 
     def execute(self, domain: str) -> VerificationReport:
-        """Verify the domain's drafts and write the report."""
+        """Verify the domain's cases and write the report."""
         config = self._configs.load(domain)
         cases = self._cases.load(domain)
         sections = {(s.doc_id, s.section_id): s for s in self._sections.load(domain)}
@@ -52,10 +53,9 @@ class VerifyCases:
                 Issue("*", "self_test", "no grader runner wired; self-test skipped", Severity.INFO)
             )
         if not cases:
-            issues.append(
-                Issue("*", "no_drafts", f"no drafts for {domain}; run `trellis data draft`")
-            )
-        mix, mix_issues = check_mix(cases, config)
+            issues.append(Issue("*", "no_cases", f"there are no cases for {domain}"))
+        reviewed = [c for c in cases if c.review_status is not ReviewStatus.DRAFT]
+        mix, mix_issues = check_mix(reviewed, config)
         issues += mix_issues
         report = VerificationReport(
             domain=domain,

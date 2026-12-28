@@ -11,6 +11,7 @@ Rows without a decision are left alone. Any problem stops the import before anyt
 
 from __future__ import annotations
 
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
 from trellis_data.domain.errors import ReviewError
@@ -45,7 +46,14 @@ class ReviewImport:
 class ImportReview:
     """Read the sheet, check it completely, then (only with apply=True) save."""
 
-    def __init__(self, sheet: ReviewSheet, cases: CaseStore) -> None:
+    def __init__(
+        self,
+        sheet: ReviewSheet,
+        cases: CaseStore,
+        failing: Callable[[str, Sequence[DraftCase]], set[str]] = lambda *_: set(),
+    ) -> None:
+        """failing: the ids that don't pass verification; those can't be accepted."""
+        self._failing = failing
         self._sheet = sheet
         self._cases = cases
 
@@ -60,6 +68,10 @@ class ImportReview:
                 updated = self._apply(cases[row.case_id], row, result)
                 if updated is not None:
                     cases[row.case_id] = updated
+        failing = self._failing(domain, list(cases.values())) if result.total else set()
+        refused = sorted(failing & {*result.accepted, *result.edited})
+        if refused:
+            raise ReviewError(f"these cases fail verification: {', '.join(refused[:10])}")
         if apply and result.total:
             self._cases.save(domain, list(cases.values()))
         return result

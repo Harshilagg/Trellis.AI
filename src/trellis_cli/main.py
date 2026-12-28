@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 from typing import Annotated
 
 import typer
@@ -11,13 +12,19 @@ from trellis_cli.grading import EvalsCaseGrader
 from trellis_cli.judging import judging_grader
 from trellis_core.config.logs import configure_logging
 from trellis_core.graders import BUILTIN_GRADERS, LLM_JUDGE
+from trellis_core.storage.pack_sources import register_pack_source
 from trellis_data.cli import app as data_app
 from trellis_data.cli import set_case_grader, set_grader_names, set_judging_grader
+from trellis_data.container import DataContainer, DataPaths
+from trellis_data.packs.shared_pack import SCHEME
 from trellis_evals.cli.main import app as evals_app
 
 set_grader_names(frozenset([name for name, _ in BUILTIN_GRADERS] + [LLM_JUDGE]))
 set_case_grader(EvalsCaseGrader())
 set_judging_grader(judging_grader)
+register_pack_source(
+    SCHEME, lambda ref: DataContainer(DataPaths(Path.cwd())).shared_store().load_pack(ref)
+)
 
 app = typer.Typer(
     help="Trellis: evaluation data, model and agent evals, and AI security testing.",
@@ -29,22 +36,16 @@ app.add_typer(data_app, name="data")
 
 @app.callback()
 def main(
+    offline: Annotated[
+        bool, typer.Option("--offline", help="Read cases from the local cache only.")
+    ] = False,
     verbose: Annotated[bool, typer.Option("--verbose", "-v")] = False,
     log_json: Annotated[bool, typer.Option("--log-json", help="Logs as JSON lines.")] = False,
 ) -> None:
     """Configure logging for every command."""
     configure_logging(os.environ, verbose, log_json)
+    if offline:
+        os.environ["TRELLIS_OFFLINE"] = "1"
 
-
-def _add_old_command_names() -> None:
-    """`trellis run` etc. still work in 0.2, hidden and marked deprecated; removed in 0.3."""
-    for command in evals_app.registered_commands:
-        callback = command.callback
-        if callback is not None:
-            name = command.name or callback.__name__
-            app.command(name, hidden=True, deprecated=True)(callback)
-
-
-_add_old_command_names()
 
 __all__ = ["app"]

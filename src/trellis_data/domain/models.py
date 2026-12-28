@@ -33,6 +33,7 @@ class SourceFormat(StrEnum):
     TXT = "txt"
     HTML = "html"
     PDF = "pdf"
+    RECORDS = "records"  # JSON lines of {id, title, content.text}; one section per record
 
 
 class SplitRules(Frozen):
@@ -98,6 +99,10 @@ class DocumentSpec(Frozen):
     path: str
     format: SourceFormat
     source_url: str = ""
+    publisher: str = ""
+    licence: str = ""  # reuse terms; empty = looked up in the source catalogue
+    record_prefix: str = ""  # RECORDS only: use the records whose id starts with this
+    shared_from: str = ""  # the domain that declares it, if this is a shared document
     effective_date: date | None = None
     flags: list[str] = Field(default_factory=list)  # e.g. definitions_only, superseded
     domain_fields: dict[str, Any] = Field(default_factory=dict)
@@ -189,6 +194,7 @@ class SourceRef(Frozen):
 class ReviewStatus(StrEnum):
     """Where a case stands in human review."""
 
+    DRAFT = "draft"  # new: never scored, packed or counted until verified and reviewed
     UNREVIEWED = "unreviewed"
     ACCEPTED = "accepted"
     EDITED = "edited"

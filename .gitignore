@@ -11,22 +11,9 @@ runs/
 .env
 config.yaml
 .DS_Store
-data/raw/
-data/cache/
-data/interim/*/sections/
 
-# Local drafting helpers (the JSONL files under data/interim/*/manual/ are the source of truth)
-scripts/
-
-# Held-out benchmark data: kept local so the cases stay private (only packs/*_public_sample.jsonl is published)
-data/catalogue.xlsx
-data/interim/*/drafts.jsonl
-data/interim/*/homes.yaml
-data/interim/*/manual/
-data/interim/*/verification.json
-data/interim/*/verification.md
-data/interim/public/
-data/review/
+# Sources, extracted text, caches and review sheets. Cases live in Firestore, never here.
+/data/
 
 # Credentials must live outside the repo (~/.trellis/secrets); these are a second line of defence
 *firebase-adminsdk*.json
@@ -34,3 +21,6 @@ data/review/
 *service_account*.json
 service.json
 .env.*
+
+# Health source data: never commit
+trellis_health_data*

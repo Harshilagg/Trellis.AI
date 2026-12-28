@@ -1,4 +1,4 @@
-"""Loads taxonomy files, case homes and config/firestore.yaml."""
+"""Loads taxonomy files and config/firestore.yaml."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from pydantic import Field, ValidationError
 
 from trellis_core.domain.cases import Frozen
 from trellis_data.domain.errors import DomainConfigError
-from trellis_data.domain.tags import CaseHome, Sector, Taxonomy
+from trellis_data.domain.tags import Sector, Taxonomy
 
 BUILTIN = Path(__file__).parents[1] / "taxonomy"
 
@@ -41,14 +41,6 @@ def load_taxonomy(folder: Path = BUILTIN) -> Taxonomy:
     if not sectors:
         raise DomainConfigError(f"no taxonomy files in {folder}")
     return Taxonomy(sectors=sectors)
-
-
-def load_homes(path: Path) -> dict[str, CaseHome]:
-    """Case id -> home, from a git-ignored YAML file."""
-    try:
-        return {str(k): CaseHome.model_validate(v) for k, v in _mapping(path).items()}
-    except ValidationError as exc:
-        raise DomainConfigError(f"{path}: {exc}") from exc
 
 
 class FirestoreConfig(Frozen):

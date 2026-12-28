@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import copy
+from datetime import UTC, datetime, timedelta
 from itertools import count
+from types import SimpleNamespace
 from typing import Any
 
 from google.api_core.exceptions import AlreadyExists, FailedPrecondition
+from google.cloud.firestore import SERVER_TIMESTAMP
 
 
 class Snapshot:
@@ -52,11 +55,19 @@ class Query:
         found = []
         for path, row in self.client.rows.items():
             if self._holds(path) and all(
-                self._value(row[0], f.field_path) == f.value for f in self.filters
+                self._passes(self._value(row[0], f.field_path), f) for f in self.filters
             ):
                 found.append(Snapshot(Ref(self.client, path), row))
         self.client.reads += len(found[: self.top])
         return found[: self.top]
+
+    @staticmethod
+    def _passes(value: Any, only: Any) -> bool:
+        return bool(value > only.value if only.op_string == ">" else value == only.value)
+
+    def count(self, alias: str) -> Any:
+        found = sum(self._holds(p) for p in self.client.rows)
+        return SimpleNamespace(get=lambda timeout: [[SimpleNamespace(value=found)]])
 
     def _holds(self, path: str) -> bool:
         parent = path.rsplit("/", 1)[0]
@@ -112,6 +123,10 @@ class Batch:
                 continue
             base = dict(old[0]) if old and kind in ("merge", "update") else {}
             for key, value in data.items():
+                if value is SERVER_TIMESTAMP:
+                    value = datetime(2026, 1, 1, tzinfo=UTC) + timedelta(
+                        seconds=self.client.commits
+                    )
                 added = getattr(value, "value", None) if kind == "merge" else None
                 base[key] = value if added is None else base.get(key, 0) + added
             rows[ref.path] = (copy.deepcopy(base), next(self.client.clock))

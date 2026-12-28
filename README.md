@@ -9,9 +9,6 @@ Trellis tests AI systems with verified data. One repo, separate products on a sh
 | `trellis_evals` | leaderboard and comparison runs, judge calibration | `trellis evals …` |
 | `trellis_cli` | the `trellis` command | |
 
-The old command names (`trellis run`, `trellis report`…) work until 0.3 and print a deprecation
-note.
-
 ## Trellis Evals
 
 Trellis Evals tests AI systems used in Indian banking, insurance and fintech. It works on

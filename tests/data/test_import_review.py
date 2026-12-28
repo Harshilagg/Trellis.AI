@@ -107,3 +107,13 @@ def test_exporting_again_keeps_edits_not_imported_yet(tmp_path: Path) -> None:
     ExportReview(sheet, seed=1, unflagged_share=1.0).execute([Done(first, {}, {})], [])
     assert sheet.read()[0].question == "My edited question?"
     assert ReviewStatus.UNREVIEWED is first.review_status
+
+
+def test_a_case_that_fails_verification_cannot_be_accepted(tmp_path: Path) -> None:
+    store, sheet = setup(tmp_path)
+    sheet.write([row(store.stored[0], "accept"), row(store.stored[1], "reject")], [])
+    with pytest.raises(ReviewError, match="fail verification: c-0"):
+        ImportReview(sheet, store, lambda *_: {"c-0", "c-1"}).execute("demo", apply=True)
+    assert store.saves == 0
+    ImportReview(sheet, store, lambda *_: {"c-1", "c-4"}).execute("demo", apply=True)
+    assert store.saves == 1  # rejecting a broken case is fine

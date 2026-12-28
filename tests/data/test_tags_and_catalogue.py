@@ -9,7 +9,16 @@ from tests.data.test_verification import case
 from trellis_data.config.yaml_taxonomy import load_firestore_config, load_taxonomy
 from trellis_data.domain.errors import DomainConfigError, TagError
 from trellis_data.domain.models import DraftCase, ReviewStatus
-from trellis_data.domain.tags import CaseHome, CaseTags, StoredCase, Taxonomy, tag_cases
+from trellis_data.domain.tags import (
+    CaseTags,
+    NewCase,
+    Pool,
+    StoredCase,
+    Taxonomy,
+    not_scorable,
+    tag_new,
+    with_case,
+)
 from trellis_data.sync.catalogue import catalogue
 
 DUMMY = "version: 1\nsector: farming\ntitle: Farming\nsubsectors:\n"
@@ -23,17 +32,23 @@ def farming(tmp_path: Path) -> Taxonomy:
     return load_taxonomy(tmp_path)
 
 
+SEEDS = "farming.crops.seeds"
+
+
 def tag(
     cases: list[DraftCase],
     taxonomy: Taxonomy,
-    homes: dict[str, CaseHome],
-    public: frozenset[str] = frozenset(),
+    home: str = SEEDS,
+    also: list[str] | None = None,
     secret: frozenset[str] = frozenset(),
 ) -> list[StoredCase]:
-    return tag_cases(cases, homes, public, secret, {"rules": "own work"}, taxonomy)
-
-
-SEEDS = CaseHome(task="farming.crops.seeds")
+    new = [
+        NewCase(
+            home=home, also_relevant_to=also or [], case=c.model_copy(update={"domain": "farming"})
+        )
+        for c in cases
+    ]
+    return tag_new(new, secret, {"rules": "own work"}, taxonomy)
 
 
 def test_shipped_sectors_load() -> None:
@@ -44,48 +59,46 @@ def test_shipped_sectors_load() -> None:
     assert not any(name == "complaints" for s in sectors.values() for name in s.subsectors)
 
 
-def test_a_new_sector_needs_only_a_file(farming: Taxonomy) -> None:
-    stored = tag([case("c-1")], farming, {"c-1": SEEDS})
-    rows = {r.task: r for r in catalogue(stored, farming)}
-    assert (rows["seeds"].cases, rows["seeds"].scorable) == (1, 1)
+def test_a_new_case_is_a_private_draft_and_does_not_count(farming: Taxonomy) -> None:
+    accepted = case("c-1", review_status=ReviewStatus.ACCEPTED)
+    [stored] = tag([accepted], farming)  # whatever the file says
+    assert stored.tags.review_status is stored.case.review_status is ReviewStatus.DRAFT
+    assert (stored.tags.pool, stored.tags.reviewer_type) == (Pool.PRIVATE_TEST, "none")
+    assert "draft" in (not_scorable(stored.tags) or "")
+    rows = {r.task: r for r in catalogue([stored], farming)}
+    assert (rows["seeds"].cases, rows["seeds"].drafts, rows["seeds"].scorable) == (1, 1, 0)
     assert rows["prices"].cases == 0  # the gap is listed
+
+    reviewed = with_case(stored, accepted.model_copy(update={"domain": "farming"}))
+    assert not_scorable(reviewed.tags) is None and reviewed.tags.reviewer_type == "human"
 
 
 @pytest.mark.parametrize(
-    ("home", "message"),
+    ("home", "also", "message"),
     [
-        (CaseHome(task="farming.crops.tractors"), "unknown task"),
-        (CaseHome(task="farming.dairy.milk"), "unknown subsector"),
-        (CaseHome(task="farming.crops"), "needs a home"),
-        (CaseHome(task="farming.crops.seeds", also_relevant_to=["farming.crops"]), "repeats"),
+        ("farming.crops.tractors", [], "unknown task"),
+        ("farming.dairy.milk", [], "unknown subsector"),
+        ("farming.crops", [], "unknown task"),
+        ("bfsi.lending.nbfc", [], "domain is 'farming'"),
+        (SEEDS, ["farming.crops"], "repeats"),
     ],
 )
-def test_wrong_homes_are_refused(farming: Taxonomy, home: CaseHome, message: str) -> None:
+def test_wrong_homes_are_refused(
+    farming: Taxonomy, home: str, also: list[str], message: str
+) -> None:
     with pytest.raises(TagError, match=message):
-        tag([case("c-1")], farming, {"c-1": home})
+        tag([case("c-1")], farming, home, also)
 
 
-def test_every_case_needs_exactly_one_home(farming: Taxonomy) -> None:
-    with pytest.raises(TagError, match="c-1: needs a home"):
-        tag([case("c-1")], farming, {})
-    with pytest.raises(TagError, match="c-9: has a home but no case"):
-        tag([case("c-1")], farming, {"c-1": SEEDS, "c-9": SEEDS})
-
-
-def test_near_duplicates_cannot_sit_in_two_pools(farming: Taxonomy) -> None:
-    twins = [case("c-1"), case("c-2")]
-    homes = {"c-1": SEEDS, "c-2": SEEDS}
-    with pytest.raises(TagError, match="near-duplicates"):
-        tag(twins, farming, homes, public=frozenset({"c-1"}))
-    tag([twins[0], case("c-2", question=OTHER)], farming, homes, public=frozenset({"c-1"}))
+def test_an_id_is_used_once(farming: Taxonomy) -> None:
+    with pytest.raises(TagError, match="c-1: used twice"):
+        tag([case("c-1"), case("c-1", question=OTHER)], farming)
 
 
 def test_confidential_source_makes_a_case_restricted(farming: Taxonomy) -> None:
     hidden = case("c-1", public_sample_eligible=False)
-    [stored] = tag([hidden], farming, {"c-1": SEEDS}, secret=frozenset({"rules"}))
+    [stored] = tag([hidden], farming, secret=frozenset({"rules"}))
     assert stored.tags.restricted
-    with pytest.raises(TagError, match="private_test"):
-        tag([hidden], farming, {"c-1": SEEDS}, frozenset({"c-1"}), frozenset({"rules"}))
 
 
 def test_external_cases_can_never_be_sold_or_public() -> None:
@@ -102,9 +115,10 @@ def test_external_cases_can_never_be_sold_or_public() -> None:
 
 
 def test_review_changes_the_record_but_not_the_content(farming: Taxonomy) -> None:
-    [before] = tag([case("c-1")], farming, {"c-1": SEEDS})
-    accepted = case("c-1", review_status=ReviewStatus.ACCEPTED)
-    [after] = tag([accepted], farming, {"c-1": SEEDS})
+    [before] = tag([case("c-1")], farming)
+    after = with_case(
+        before, before.case.model_copy(update={"review_status": ReviewStatus.ACCEPTED})
+    )
     assert before.content_hash == after.content_hash
     assert before.record_hash != after.record_hash
 

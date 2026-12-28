@@ -46,4 +46,5 @@ prices:                       # USD per 1M tokens, keyed by target name (for cos
 # OPENROUTER_API_KEY=
 # HF_TOKEN=
 # TRELLIS_FIRESTORE_CREDENTIALS=   # path to the service-account JSON; must be OUTSIDE the repo
-# TRELLIS_HOME=                    # default ~/.trellis (cache, backups, restricted cases)
+# TRELLIS_HOME=                    # default ~/.trellis (cache, backups, edits)
+# TRELLIS_OFFLINE=                 # 1 = read cases from the local cache only

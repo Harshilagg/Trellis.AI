@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import json
 from html.parser import HTMLParser
 from pathlib import Path
 
 from trellis_data.domain.errors import ExtractionError
-from trellis_data.domain.models import SourceFormat
+from trellis_data.domain.models import DocumentSpec, Section, SourceFormat
 
 _BLOCK_TAGS = {
     "p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6",
@@ -58,6 +59,32 @@ def pdf_to_text(path: Path) -> str:
         return "\n".join(page.extract_text() or "" for page in reader.pages)
     except Exception as exc:  # pypdf raises many exception types on malformed files
         raise ExtractionError(f"cannot read PDF {path.name}: {exc}") from exc
+
+
+def load_records(path: Path, spec: DocumentSpec) -> list[Section]:
+    """One section per record whose id starts with spec.record_prefix."""
+    if not path.is_file():
+        raise ExtractionError(f"source file not found: {path}")
+    sections = []
+    try:
+        for line in path.read_text("utf-8").splitlines():
+            row = json.loads(line)
+            if row["id"].startswith(spec.record_prefix):
+                sections.append(
+                    Section(
+                        doc_id=spec.doc_id,
+                        section_id=row["id"].removeprefix(spec.record_prefix),
+                        title=row["title"],
+                        text=row["content"]["text"],
+                        effective_date=spec.effective_date,
+                        source_url=row["source_url"],
+                        flags=spec.flags,
+                        domain_fields={**spec.domain_fields, "as_of": row.get("as_of")},
+                    )
+                )
+    except (ValueError, KeyError, TypeError) as exc:
+        raise ExtractionError(f"{path.name} is not a file of source records") from exc
+    return sections
 
 
 def load_text(path: Path, fmt: SourceFormat) -> str:

@@ -5,7 +5,7 @@ from __future__ import annotations
 import csv
 from collections.abc import Sequence
 from dataclasses import asdict
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Annotated
 
@@ -22,17 +22,23 @@ from trellis_core.cli.common import (
 )
 from trellis_core.domain.cases import TestCase
 from trellis_core.guard.llm_guard import append_run_log, check_env_file
-from trellis_data.config.yaml_taxonomy import FirestoreConfig
 from trellis_data.container import DataContainer, DataPaths, JudgingGraderFactory
 from trellis_data.domain.errors import StorageError
-from trellis_data.domain.tags import StoredCase, Taxonomy
+from trellis_data.domain.models import DraftCase
+from trellis_data.domain.tags import Pool, StoredCase, Taxonomy, with_case
 from trellis_data.packs.build_packs import describe
+from trellis_data.packs.shared_pack import NAME, SCHEME
 from trellis_data.ports import CaseGrader
 from trellis_data.quality.crosscheck import CrossCheckSummary, Flag
-from trellis_data.storage.firestore_setup import DatabaseFacts
-from trellis_data.storage.jsonl_store import read_jsonl, write_jsonl
+from trellis_data.storage.backup import read_backup, restore_to_folder
+from trellis_data.storage.jsonl_store import (
+    read_checkout,
+    read_jsonl,
+    write_checkout,
+    write_jsonl,
+)
+from trellis_data.storage.shared_cases import MemoryCases
 from trellis_data.sync.catalogue import catalogue as catalogue_rows
-from trellis_data.sync.migrate_layout import MigrateLayout
 from trellis_data.sync.push_cases import PushCases, PushPlan
 
 app = typer.Typer(help="Build verified eval packs from source documents.", no_args_is_help=True)
@@ -46,7 +52,7 @@ _grader_names: frozenset[str] | None = None
 
 
 def set_grader_names(names: frozenset[str]) -> None:
-    """Called by the composition layer (trellis_cli) so draft-check knows valid graders."""
+    """Called by the composition layer (trellis_cli) so a push knows the valid graders."""
     global _grader_names
     _grader_names = names
 
@@ -75,6 +81,7 @@ def _container(root: Path) -> DataContainer:
         grader_names=_grader_names,
         case_grader=_case_grader,
         judging_grader=_judging_grader,
+        notify=lambda line: console.print(line, markup=False),
     )
 
 
@@ -121,33 +128,6 @@ def ingest(
 def guide(domain: DomainOpt = "bfsi", root: RootOpt = Path(".")) -> None:
     """Print the drafting guidance (generic prompt + domain rules + targets)."""
     typer.echo(_container(root).guidance(domain))
-
-
-@app.command()
-@handle_errors
-def draft(domain: DomainOpt = "bfsi", root: RootOpt = Path(".")) -> None:
-    """Run the active drafter and write data/interim/<domain>/drafts.jsonl."""
-    cases = _container(root).draft().execute(domain)
-    console.print(f"{len(cases)} draft cases written for {domain}")
-
-
-@app.command("draft-check")
-@handle_errors
-def draft_check(domain: DomainOpt = "bfsi", root: RootOpt = Path(".")) -> None:
-    """Re-collect drafts with the active drafter, then check structure and grader mix."""
-    container = _container(root)
-    if container.draft().has_reviewed(domain):
-        console.print("Cases have review decisions: checking them without re-drafting.")
-    else:
-        container.draft().execute(domain)
-    report = container.check().execute(domain)
-    share = report.judge_cases / report.cases if report.cases else 0.0
-    console.print(f"{report.cases} drafts; {report.judge_cases} use llm_judge ({share:.0%})")
-    for issue in report.issues:
-        console.print(f"[{issue.severity}] {issue.case_id} {issue.check}: {issue.message}")
-    if not report.ok:
-        raise typer.Exit(1)
-    console.print("[green]draft-check passed[/]")
 
 
 @app.command()
@@ -340,13 +320,13 @@ def build_pack(
     ] = "public",
     n: Annotated[int, typer.Option(min=1, help="Cases in the sample.")] = 30,
 ) -> None:
-    """Build packs/<domain>_<region>_v0_public_sample.jsonl from verified drafts."""
+    """Build packs/<domain>_<region>_v0_public_sample.jsonl from verified cases."""
     if sample != "public":
         raise typer.BadParameter("only --sample public is implemented so far")
     container = _container(root)
     report = container.verify().execute(domain)
     if not report.ok:
-        raise typer.BadParameter("verify fails; fix the drafts before building packs")
+        raise typer.BadParameter("verify fails; fix the cases before building packs")
     cases = container.build_public_sample(domain).execute(domain, n)
     stem = container.configs.load(domain).pack_stem
     path = container.packs / f"{stem}_v0_public_sample.jsonl"
@@ -359,14 +339,13 @@ def build_pack(
 @app.command()
 @handle_errors
 def catalogue(
-    domain: DomainOpt = "bfsi",
     root: RootOpt = Path("."),
     csv_path: Annotated[Path | None, typer.Option("--csv", help="Also write this CSV.")] = None,
 ) -> None:
     """Count cases per task, and show the gaps in every sector."""
     container = _container(root)
-    rows = catalogue_rows(container.tagged_cases(domain), container.taxonomy)
-    table = Table("subsector", "cases", "scorable", "public", "restricted", "tasks with no cases")
+    rows = catalogue_rows(container.shared_store().query(), container.taxonomy)
+    table = Table("subsector", *COUNTS, "tasks with no cases")
     for where in dict.fromkeys((r.sector, r.subsector, r.status) for r in rows):
         group = [r for r in rows if (r.sector, r.subsector, r.status) == where]
         gaps = ", ".join(r.task for r in group if not r.cases)
@@ -385,20 +364,7 @@ def catalogue(
         console.print(f"wrote {csv_path}", markup=False)
 
 
-COUNTS = ("cases", "scorable", "public", "restricted")
-
-
-def _blocked(facts: DatabaseFacts, config: FirestoreConfig) -> bool:
-    """Print what Google reports about the database; True if writing is unsafe."""
-    console.print(
-        f"Database: {facts.location or 'unknown region'}, {facts.edition or 'unknown edition'}"
-    )
-    for name in facts.unknown():
-        console.print(f"[yellow]could not check: {name}[/]")
-    problems = facts.problems(config)
-    for problem in problems:
-        console.print(f"[red]blocked:[/] {problem}")
-    return bool(problems)
+COUNTS = ("cases", "drafts", "scorable", "public", "restricted")
 
 
 def _case_tree(cases: Sequence[StoredCase], taxonomy: Taxonomy) -> Tree:
@@ -423,81 +389,176 @@ def _case_tree(cases: Sequence[StoredCase], taxonomy: Taxonomy) -> Tree:
     return tree
 
 
-@app.command("migrate-layout")
-@handle_errors
-def migrate_layout(
-    root: RootOpt = Path("."),
-    yes: Annotated[
-        bool, typer.Option("--yes", help="Copy, verify and delete (default: only show).")
-    ] = False,
-) -> None:
-    """Move cases from cases/{case_id} into their sector/subsector/task folders."""
-    check_env_file(ENV_FILE)
-    container = _container(root)
-    store, facts = container.shared_store()
-    migration = MigrateLayout(store)
-    plan = migration.plan()
-    console.print(_case_tree(plan.after, container.taxonomy))
-    console.print(
-        f"{len(plan.flat)} cases to move, {plan.already_moved} already in their folders.\n"
-        "Order: copy, read every copy back and compare, write the summaries, delete the old "
-        "documents. If a copy differs, nothing is deleted."
-    )
-    blocked = _blocked(facts, container.firestore_config)
-    if not yes:
-        console.print("Dry run: nothing written. Add --yes to migrate.")
-        return
-    if blocked:
-        raise StorageError("migration refused; fix the blocked items above first")
-    migration.apply()
-    console.print(f"[green]moved {len(plan.flat)} cases[/]")
-
-
 @app.command()
 @handle_errors
 def push(
+    file: Annotated[Path, typer.Argument(help="Drafting file in ~/.trellis/tmp.")],
     domain: DomainOpt = "bfsi",
     root: RootOpt = Path("."),
     yes: Annotated[
         bool, typer.Option("--yes", help="Write to Firestore (default: only show the plan).")
     ] = False,
 ) -> None:
-    """Push tagged cases to their folders in Firestore."""
+    """Add new cases to Firestore as private drafts, read them back, then delete the file."""
     check_env_file(ENV_FILE)
     container = _container(root)
-    cases = container.tagged_cases(domain)
-    if not container.verify().execute(domain).ok:
-        raise typer.BadParameter("verify fails; fix the cases before pushing")
-    store, facts = container.shared_store()
+    store = container.shared_store()
     use_case = PushCases(store)
-    plan = use_case.plan(cases, container.reference_documents(domain))
-    console.print(_case_tree(cases, container.taxonomy))
+    plan = use_case.plan(container.new_cases(domain, file), container.reference_documents(domain))
     _print_push_plan(plan)
-    blocked = _blocked(facts, container.firestore_config)
-    if plan.old_layout:
-        console.print(
-            f"[red]blocked:[/] {plan.old_layout} cases are still in the old layout; "
-            "run `trellis data migrate-layout` first"
-        )
+    if plan.differ:
+        raise StorageError("ids already in use; change stored cases with `trellis data checkout`")
+    everything = {c.id: c for c in store.query(domain)} | {c.id: c for c in plan.create}
+    _must_verify(container, domain, [c.case for c in everything.values()])
+    console.print(_case_tree(plan.create, container.taxonomy))
     if not yes:
         console.print("Dry run: nothing written. Add --yes to push.")
         return
-    if blocked:
-        raise StorageError("push refused; fix the blocked items above first")
     use_case.apply(plan)
-    console.print(f"[green]pushed {len(plan.create) + len(plan.update)} cases[/]")
+    file.unlink()
+    console.print(f"[green]pushed {len(plan.create)} drafts and read them back[/]; file deleted")
+
+
+def _must_verify(container: DataContainer, domain: str, cases: Sequence[DraftCase]) -> None:
+    report = container.verify(MemoryCases(cases)).execute(domain)
+    errors = [i for i in report.errors if i.case_id != "*"]  # the mix is a target, not a gate
+    if errors:
+        for issue in errors[:10]:
+            console.print(f"  {issue.case_id} {issue.check}: {issue.message}", markup=False)
+        raise StorageError(f"{len(errors)} verification errors; nothing was saved")
+
+
+@app.command()
+@handle_errors
+def checkout(
+    case: Annotated[list[str], typer.Option(help="Case id; repeatable.")],
+    root: RootOpt = Path("."),
+    out: Annotated[
+        Path | None, typer.Option(help="File to write (default: ~/.trellis/edits/<time>.jsonl).")
+    ] = None,
+) -> None:
+    """Copy stored cases to a file you can edit, then save them with `checkin`."""
+    container = _container(root)
+    found = container.shared_store().get(case)
+    missing = sorted(set(case) - set(found))
+    if missing:
+        raise typer.BadParameter(f"no such cases: {', '.join(missing)}")
+    path = out or container.runtime.home / "edits" / f"{datetime.now():%Y%m%d-%H%M%S}.jsonl"
+    write_checkout(path, list(found.values()))
+    console.print(f"{len(found)} cases -> {path}", markup=False)
+
+
+@app.command()
+@handle_errors
+def checkin(
+    file: Annotated[Path, typer.Argument(help="File written by checkout, after your edits.")],
+    domain: DomainOpt = "bfsi",
+    root: RootOpt = Path("."),
+    yes: Annotated[bool, typer.Option("--yes", help="Save (default: only show).")] = False,
+) -> None:
+    """Verify edited cases and save them, unless someone changed them since the checkout."""
+    container = _container(root)
+    store = container.shared_store()
+    stored = {c.id: c for c in store.query(domain)}
+    edits = read_checkout(file)
+    unknown = [e.case.id for e in edits if e.case.id not in stored]
+    if unknown:
+        raise typer.BadParameter(f"not stored cases of {domain}: {', '.join(unknown[:10])}")
+    changed = [
+        with_case(stored[e.case.id], e.case) for e in edits if e.case != stored[e.case.id].case
+    ]
+    after = {**stored, **{c.id: c for c in changed}}
+    _must_verify(container, domain, [c.case for c in after.values()])
+    console.print(f"{len(changed)} cases changed: {', '.join(c.id for c in changed) or '-'}")
+    if not yes:
+        console.print("Dry run: nothing saved. Add --yes to save.")
+        return
+    if changed:
+        store.upsert_many(changed, {e.case.id: e.base for e in edits})
+        store.write_summaries()
+    console.print(f"[green]saved {len(changed)} cases[/]")
+    if any(c.tags.pool is Pool.PUBLIC for c in changed):
+        console.print("The public sample changed: run `trellis data build-pack`.")
+
+
+@app.command()
+@handle_errors
+def backup(root: RootOpt = Path(".")) -> None:
+    """Save every case, old version, source and pack to ~/.trellis/backups."""
+    console.print(f"saved {_container(root).backup()}", markup=False)
+
+
+@app.command()
+@handle_errors
+def restore(
+    file: Annotated[Path, typer.Argument(help="A backup file.")],
+    to: Annotated[
+        Path | None, typer.Option(help="Unpack into this empty folder instead of Firestore.")
+    ] = None,
+    root: RootOpt = Path("."),
+    yes: Annotated[bool, typer.Option("--yes", help="Write to Firestore.")] = False,
+) -> None:
+    """Restore a backup: into a folder, or whatever is missing from Firestore."""
+    if to is not None:
+        cases, others = restore_to_folder(file, to)
+        console.print(f"[green]restored {cases} cases and {others} other documents[/] to {to}")
+        return
+    stored, documents = read_backup(file)
+    console.print(f"{file.name}: {len(stored)} cases, {len(documents)} other documents")
+    if not yes:
+        console.print("Dry run. --yes creates what is missing and overwrites nothing.")
+        return
+    created, differ = _container(root).shared_store().restore(stored, documents)
+    console.print(f"[green]created {created} documents[/]; {len(differ)} exist but differ")
+    for name in differ[:20]:
+        console.print(f"  left alone: {name}", markup=False)
+
+
+@app.command("create-pack")
+@handle_errors
+def create_pack(
+    name: Annotated[str, typer.Argument(help="Pack name, e.g. bfsi_india_payments.")],
+    home: Annotated[
+        str, typer.Option(help="Which cases: sector, sector.subsector or sector.subsector.task.")
+    ],
+    root: RootOpt = Path("."),
+    yes: Annotated[bool, typer.Option("--yes", help="Save (default: only show).")] = False,
+) -> None:
+    """Save the next version of a shared pack; run it with --pack shared:<name>@<version>."""
+    if not NAME.fullmatch(name):
+        raise typer.BadParameter("use only a-z, 0-9 and _ in a pack name")
+    store = _container(root).shared_store()
+    wanted = home.split(".")
+    cases = [
+        c
+        for c in store.query(wanted[0])
+        if [c.tags.sector, c.tags.subsector, c.tags.task][: len(wanted)] == wanted
+    ]
+    manifest = store.next_pack(name, date.today(), cases)
+    ref = f"{SCHEME}:{name}@{manifest.version}"
+    console.print(
+        f"{ref}: {len(manifest.cases)} cases, {len(cases) - len(manifest.cases)} left out "
+        "(reference, for sale or rejected)",
+        markup=False,
+    )
+    if not yes:
+        console.print("Dry run: nothing saved. Add --yes to save.")
+        return
+    store.save_pack(manifest)
+    console.print("[green]saved[/]")
 
 
 def _print_push_plan(plan: PushPlan) -> None:
     table = Table("what", "count", "case ids", title="Push plan")
-    for what, cases in (("new cases", plan.create), ("changed cases", plan.update)):
-        table.add_row(what, str(len(cases)), ", ".join(c.id for c in cases[:30]) or "-")
-    restricted = [c.id for c in [*plan.create, *plan.update] if c.tags.restricted]
+    for what, ids in (
+        ("new drafts", [c.id for c in plan.create]),
+        ("id in use with other content", plan.differ),
+    ):
+        table.add_row(what, str(len(ids)), ", ".join(ids[:30]) or "-")
+    restricted = [c.id for c in plan.create if c.tags.restricted]
     table.add_row("  of which restricted", str(len(restricted)), "never public, never sold")
-    table.add_row("unchanged cases", str(plan.unchanged), "-")
+    table.add_row("already stored", str(plan.unchanged), "-")
     for collection, documents in plan.documents.items():
         table.add_row(f"{collection} documents", str(len(documents)), "-")
-    if plan.remote_only:
-        table.add_row("only in Firestore", str(len(plan.remote_only)), "left alone")
     console.print(table)
     console.print(f"At most {plan.max_writes} writes, plus the summaries and usage counter.")

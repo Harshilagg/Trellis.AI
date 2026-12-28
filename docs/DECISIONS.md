@@ -61,7 +61,7 @@ Short record of choices made while building Trellis Evals, and why.
 25. **Trellis Data is grouped by feature** (`sources`, `drafting`, `quality`, `packs`), not by
     layer. I/O stays in `adapters/`, `storage/`, `config/`, `cli.py` and `container.py`.
 26. **Old import paths and command names work for one release** (0.2), through
-    `trellis_core/_compat.py` and `trellis_cli/main.py`. Remove both in 0.3.
+    `trellis_core/_compat.py` and `trellis_cli/main.py`. (Removed on 2026-12-28, see 54.)
 27. **Two API keys for one service are two providers with two budgets.** A request is charged to
     the key it actually carries; runs never move to the other key.
 28. **Hashes that decide whether stored answers are reused have golden tests**
@@ -105,3 +105,24 @@ Short record of choices made while building Trellis Evals, and why.
     merged.
 45. **When the judge's daily cap runs out, the run carries on** and leaves answers "awaiting
     judge". The next resume judges them first.
+46. **Requests wait for Groq's tokens-per-minute allowance.** Groq counts the tokens a request
+    reserves, so three long requests in a minute were enough to trip the breaker.
+47. **Firestore is the source of truth, read through a local cache.** A change counter per task,
+    bumped in the same batch as the change, tells a command what to download. A command with
+    nothing new to fetch costs a few reads instead of one per case.
+48. **No silent offline mode.** Old data that looks current is worse than an error, so offline is
+    always asked for, and it can't change cases.
+49. **`push` only adds.** Changing a stored case goes through checkout and checkin, which remember
+    the version the edit started from. An old local file can't undo someone else's edit.
+50. **A shared pack lists case ids with content hashes,** and a version is never changed, so an old
+    score can be reproduced after its cases are edited. A pack is refused if one of its cases has
+    since been put on sale, rejected or marked as reference.
+51. **Backups are checked when written and when read:** counts against Firestore, a hash for every
+    case. Restoring creates what is missing and overwrites nothing.
+52. **Drafts go straight to Firestore** as private drafts (user decision, 2026-12-28). A second
+    copy on one laptop could go stale or be committed by mistake.
+53. **Healthcare cases cite Indian sources only:** ICMR workflows, the medicine price orders, the
+    essential medicines list and the IRDAI rules already used for BFSI. Public health datasets are
+    not copied into cases.
+54. **The old import paths and command names from 0.2 are gone,** as are the local draft files and
+    the unused model drafter. Nothing in the repo used them.

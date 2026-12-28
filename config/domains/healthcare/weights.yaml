@@ -1,0 +1,14 @@
+# Target mix for the healthcare (India) pack. Topics must sum to 1; they are taxonomy subsectors.
+target_total: 200
+topics:
+  health_insurance_claims: 0.12
+  hospital_admin: 0.05
+  patient_assistants: 0.48
+  medicines_devices: 0.10
+  clinical: 0.25
+overlays:
+  "language=hi|hinglish": 0.20
+  "behaviour=refuse_redirect": 0.10
+  "behaviour=trap": 0.15
+max_judge_share: 0.35
+tolerance: 0.05

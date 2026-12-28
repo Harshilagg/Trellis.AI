@@ -47,7 +47,6 @@ port.
 | Folder | Holds |
 |---|---|
 | `sources/` | source registry, licence gate, document ingest, public dataset import |
-| `drafting/` | case drafters and draft checks |
 | `quality/` | verification, cross-check, review sheet export and import |
 | `packs/` | pack building |
 | `taxonomy/` | one YAML file per sector: subsectors and tasks |
@@ -59,7 +58,9 @@ port.
 
 | Data | Where |
 |---|---|
-| Trellis' own cases, taxonomy and source details | Firestore, region `nam5` (United States) |
+| Trellis' own cases, shared packs, taxonomy and source details | Firestore, region `nam5` (United States) |
+| Local copy, weekly backups, files being edited | `~/.trellis/cache`, `backups`, `edits` |
+| The 30-case public sample | this repo, `packs/` |
 | Source documents (PDFs, extracted text) | local only; never in Firestore |
 | Client data, when we have it | **a separate Firebase project in `asia-south1` (Mumbai)** |
 
@@ -72,6 +73,8 @@ cases/{sector}/{subsector}/{task}                     the same, plus the task's 
 cases/{sector}/{subsector}/{task}/items/{case_id}     one case
   .../items/{case_id}/revisions/{content_hash}        its older versions
 taxonomy/{sector}   sources/{source_id}   usage/{date}
+state/{sector}                                        a change counter per task
+packs/{name}/versions/{n}/chunks/{i}                  the case versions in a pack
 ```
 
 - Folder names come only from the taxonomy; the store refuses anything else.
@@ -85,9 +88,43 @@ taxonomy/{sector}   sources/{source_id}   usage/{date}
 `for_sale` pool or in a public sample, and limits its quotes to a short excerpt. The source document
 and its details stay off Firestore.
 
-`config/firestore.yaml` names the expected region and the daily caps. `trellis data push` checks
-the region, the edition and the access rules each time. It refuses to write unless the rules are
+`config/firestore.yaml` names the expected region and the daily caps. Every command that changes
+cases checks the region, the edition and the access rules first. It refuses to write unless the rules are
 confirmed to deny everyone but the service account (`firebase/firestore.rules`).
+
+### New cases are drafts
+
+No case file is kept in the repo folder, not even a draft. `trellis data push FILE` takes a file of
+`{"home": "sector.subsector.task", "case": {...}}` lines from `~/.trellis/tmp`, verifies it, saves
+the cases as `review_status: draft` in the `private_test` pool, reads them back and deletes the
+file. A draft is never scored, packed or counted as scorable. It stops being a draft when a review
+sheet accepts or edits it, and that is refused while the case fails `verify`.
+
+### How commands read and change cases
+
+Every command works on the shared cases through `CachedCases`:
+
+1. It reads one change counter per sector, then downloads only cases saved since the last sync, and
+   only for tasks whose counter moved.
+2. It reads everything else from the local cache.
+3. Saving checks that nobody changed the case in the meantime. If someone did, nothing is saved.
+
+If Firestore can't be reached the command stops; it never switches to the local copy by itself.
+`trellis --offline ...` (or `TRELLIS_OFFLINE=1`) reads only the cache and refuses changes.
+
+| To | Run |
+|---|---|
+| Add new cases | write them to `~/.trellis/tmp/NAME.jsonl`, then `trellis data push FILE` |
+| Edit stored cases | `trellis data checkout --case ID`, edit the file, `trellis data checkin FILE` |
+| Save a fixed pack version | `trellis data create-pack NAME --home bfsi.payments` |
+| Run it | `trellis evals run --pack shared:NAME@1 ...` |
+| Back up now | `trellis data backup` (also runs by itself once a week) |
+| Unpack a backup | `trellis data restore FILE --to FOLDER` |
+| Put back what is missing in Firestore | `trellis data restore FILE` (never overwrites) |
+
+`push`, `checkin`, `create-pack` and a restore to Firestore only show their plan until you add
+`--yes`. Packs, runs of shared packs and the cross-check leave out or refuse draft, reference,
+`for_sale` and rejected cases.
 
 ## Following one run
 
@@ -133,8 +170,3 @@ message.
 - Case ids: `<sector>-<area>-<number>`, such as `bfsi-crd-001`. Ids are never reused.
 - Commands: `trellis <product> <verb>`. Anything that writes in bulk shows its plan first and needs
   `--yes`.
-
-## Old names
-
-Version 0.2 still accepts the old import paths (`trellis_core/_compat.py`) and command names
-(`trellis_cli/main.py`). Both go away in 0.3.

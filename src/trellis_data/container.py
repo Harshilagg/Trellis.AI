@@ -6,12 +6,13 @@ import asyncio
 import os
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from functools import cached_property
 from pathlib import Path
 from typing import Any
 
 from trellis_core.config.runtime import RuntimeSettings
-from trellis_core.domain.cases import Provenance, TestCase
+from trellis_core.domain.cases import Provenance
 from trellis_core.domain.errors import TrellisError
 from trellis_core.guard.llm_guard import (
     Budget,
@@ -21,28 +22,23 @@ from trellis_core.guard.llm_guard import (
     verify_free,
 )
 from trellis_core.guard.llm_models import LLM, LLMRole, ModelsFile
+from trellis_data.config.guidance import load_prompt, render_guidance
 from trellis_data.config.yaml_domain_config import YamlDomainConfigLoader
 from trellis_data.config.yaml_models_config import YamlModelsConfigLoader
 from trellis_data.config.yaml_taxonomy import (
     FirestoreConfig,
     load_firestore_config,
-    load_homes,
     load_taxonomy,
 )
-from trellis_data.domain.errors import DomainConfigError
+from trellis_data.domain.errors import DomainConfigError, DraftError, StorageError
 from trellis_data.domain.models import CONFIDENTIAL
-from trellis_data.domain.tags import StoredCase, Taxonomy, tag_cases
-from trellis_data.drafting.adapters.guidance import load_prompt, render_guidance
-from trellis_data.drafting.adapters.manual import ManualDrafter
-from trellis_data.drafting.check_drafts import CheckDrafts
-from trellis_data.drafting.draft_cases import DraftCases
+from trellis_data.domain.tags import NewCase, Pool, StoredCase, Taxonomy, tag_new
 from trellis_data.packs.build_packs import CASE_LICENCE, BuildPublicSample
 from trellis_data.ports import (
-    CaseDrafter,
     CaseGrader,
+    CaseStore,
     ChatModel,
     PublicDatasetSource,
-    SharedCaseRepository,
 )
 from trellis_data.quality.adapters.crosscheck_store import JsonlCrossCheckStore
 from trellis_data.quality.adapters.csv_review import CsvReviewSheet
@@ -51,6 +47,7 @@ from trellis_data.quality.adapters.report_writer import FileReportWriter
 from trellis_data.quality.cross_check import CrossCheck, Progress
 from trellis_data.quality.export_review import ExportPackReview, ExportReview
 from trellis_data.quality.import_review import ImportReview
+from trellis_data.quality.verification import Severity, check_structure
 from trellis_data.quality.verify_cases import VerifyCases
 from trellis_data.sources.adapters.extractors.file_extractor import FileDocumentExtractor
 from trellis_data.sources.adapters.hf.source import HfPublicSource
@@ -60,13 +57,16 @@ from trellis_data.sources.build_registry import BuildRegistry
 from trellis_data.sources.import_public import ImportPublic
 from trellis_data.sources.ingest_documents import IngestDocuments
 from trellis_data.sources.public import PublicDatasetSpec
-from trellis_data.storage.firestore_setup import DatabaseFacts, open_firestore
+from trellis_data.storage.backup import is_due, write_backup
+from trellis_data.storage.cached_store import CachedCases
+from trellis_data.storage.case_cache import CaseCache
+from trellis_data.storage.firestore_setup import open_firestore
 from trellis_data.storage.jsonl_store import (
-    JsonlCaseStore,
     JsonlPublicCaseStore,
     JsonlSectionStore,
     read_jsonl,
 )
+from trellis_data.storage.shared_cases import MemoryCases, SharedCases
 
 PROMPT_VERSION = "v1"
 CROSS_CHECK_SEED = 20261223
@@ -145,12 +145,17 @@ class DataContainer:
         grader_names: frozenset[str] | None = None,
         case_grader: CaseGrader | None = None,
         judging_grader: JudgingGraderFactory | None = None,
+        notify: Callable[[str], None] = lambda _: None,
+        shared: CachedCases | None = None,
     ) -> None:
+        """notify: shows a message to the user. shared: replaces the Firestore store (tests)."""
         self.paths = paths
         self._documents_sheet = documents_sheet
         self._grader_names = grader_names  # injected by trellis_cli from trellis_evals
         self._case_grader = case_grader  # likewise; None skips the grader self-test
         self._judging_grader = judging_grader  # code graders + llm_judge on a given model
+        self._notify = notify
+        self._shared = shared
 
     @cached_property
     def configs(self) -> YamlDomainConfigLoader:
@@ -162,11 +167,6 @@ class DataContainer:
         """Section store."""
         return JsonlSectionStore(self.paths.interim)
 
-    @cached_property
-    def drafter(self) -> CaseDrafter:
-        """The active drafter. Swap ManualDrafter for LLMDrafter here, and nowhere else."""
-        return ManualDrafter(self.paths.interim)
-
     def build_registry(self) -> BuildRegistry:
         """Registry use case."""
         return BuildRegistry(
@@ -177,27 +177,22 @@ class DataContainer:
         """Ingest use case."""
         return IngestDocuments(self.configs, FileDocumentExtractor(self.paths.root), self.sections)
 
-    def draft(self) -> DraftCases:
-        """Drafting use case."""
-        return DraftCases(
-            self.configs, self.sections, self.drafter, JsonlCaseStore(self.paths.interim)
-        )
+    @cached_property
+    def cases(self) -> SharedCases:
+        """The shared cases: the source of truth for every command."""
+        return SharedCases(self.shared_store())
 
     @cached_property
-    def cases(self) -> JsonlCaseStore:
-        """Draft case store."""
-        return JsonlCaseStore(self.paths.interim)
+    def scoring_cases(self) -> SharedCases:
+        """The shared cases that may be scored."""
+        return SharedCases(self.shared_store(), scoring_only=True)
 
-    def check(self) -> CheckDrafts:
-        """draft-check use case."""
-        return CheckDrafts(self.configs, self.cases, self._grader_names)
-
-    def verify(self) -> VerifyCases:
-        """verify use case."""
+    def verify(self, cases: CaseStore | None = None) -> VerifyCases:
+        """verify use case, over the shared cases unless others are given."""
         return VerifyCases(
             self.configs,
             self.sections,
-            self.cases,
+            cases or self.cases,
             FileReportWriter(self.paths.interim),
             self._case_grader,
         )
@@ -259,7 +254,7 @@ class DataContainer:
         cross, judge = self.cross_check_models()
         transport = GuardedTransport(budget, verified, keys=provider_keys(models, os.environ))
         return CrossCheck(
-            self.cases,
+            self.scoring_cases,
             JsonlCrossCheckStore(self.paths.crosscheck),
             [self._chat(llm, models, transport) for llm in cross],
             judge.name,
@@ -287,14 +282,18 @@ class DataContainer:
         for spec in self.configs.load(domain).documents:
             publisher = next((p for h, p in hosts.items() if h in spec.source_url), "")
             out[spec.doc_id] = (
-                publisher or "the publisher",
-                by_publisher.get(publisher, "check the publisher's terms before redistributing"),
+                spec.publisher or publisher or "the publisher",
+                spec.licence
+                or by_publisher.get(publisher, "check the publisher's terms before redistributing"),
             )
         return out
 
     def build_public_sample(self, domain: str, seed: int = CROSS_CHECK_SEED) -> BuildPublicSample:
         """Public-sample pack use case."""
-        return BuildPublicSample(self.configs, self.cases, self._source_terms(domain), seed)
+        public = [c.id for c in self.shared_store().query(domain, Pool.PUBLIC.value)]
+        return BuildPublicSample(
+            self.configs, self.scoring_cases, self._source_terms(domain), seed, public
+        )
 
     @property
     def packs(self) -> Path:
@@ -316,7 +315,9 @@ class DataContainer:
     def import_review(self, sheet: Path | None = None) -> ImportReview:
         """Review sheet import (default: review.csv)."""
         return ImportReview(
-            CsvReviewSheet(sheet or self.paths.review_sheet, self.paths.root), self.cases
+            CsvReviewSheet(sheet or self.paths.review_sheet, self.paths.root),
+            self.cases,
+            lambda domain, cases: self.verify(MemoryCases(cases)).execute(domain).failing_cases,
         )
 
     @cached_property
@@ -338,22 +339,28 @@ class DataContainer:
         documents = self.configs.load(domain).documents
         return frozenset(d.doc_id for d in documents if CONFIDENTIAL in d.flags)
 
-    def tagged_cases(self, domain: str) -> list[StoredCase]:
-        """The domain's local drafts with their approved homes and tags."""
-        sample = self.packs / f"{self.configs.load(domain).pack_stem}_v0_public_sample.jsonl"
-        public = read_jsonl(sample, TestCase) if sample.is_file() else []
+    @property
+    def working_files(self) -> Path:
+        """The only place for a drafting file; it is deleted after the push."""
+        return self.runtime.home / "tmp"
+
+    def new_cases(self, domain: str, file: Path) -> list[StoredCase]:
+        """The new cases of a drafting file, checked and tagged as private drafts."""
+        if not file.resolve().is_relative_to(self.working_files.resolve()):
+            raise DraftError(f"drafting files belong in {self.working_files}")
+        if not file.is_file():
+            raise DraftError(f"no such file: {file}")
+        new = read_jsonl(file, NewCase)
+        config = self.configs.load(domain)
+        issues = check_structure([n.case for n in new], config, self._grader_names)
+        errors = [f"{i.case_id}: {i.message}" for i in issues if i.severity is Severity.ERROR]
+        if errors:
+            raise DraftError("; ".join(errors[:10]))
         licences = {
             doc: f"{CASE_LICENCE}; quotes: {publisher} ({terms})"
             for doc, (publisher, terms) in self._source_terms(domain).items()
         }
-        return tag_cases(
-            self.cases.load(domain),
-            load_homes(self.paths.interim / domain / "homes.yaml"),
-            frozenset(c.id for c in public),
-            self._confidential(domain),
-            licences,
-            self.taxonomy,
-        )
+        return tag_new(new, self._confidential(domain), licences, self.taxonomy)
 
     def reference_documents(self, domain: str) -> dict[str, dict[str, dict[str, Any]]]:
         """taxonomy/ and sources/ documents. Confidential sources are left out entirely."""
@@ -371,17 +378,46 @@ class DataContainer:
                     "sector": domain,
                 }
                 for d in self.configs.load(domain).documents
-                if d.doc_id not in hidden
+                if d.doc_id not in hidden and not d.shared_from
             },
         }
 
-    def shared_store(self) -> tuple[SharedCaseRepository, DatabaseFacts]:
-        """The Firestore store, with the facts to check before writing."""
-        client, facts = open_firestore(self.runtime.firestore_credentials, self.paths.root)
+    def shared_store(self) -> CachedCases:
+        """The shared cases, through the local cache. Backs them up once a week."""
+        if self._shared is not None:
+            return self._shared
+        cache = CaseCache(self.runtime.home / "cache")
+        if self.runtime.offline:
+            self._shared = CachedCases(cache, None, self.taxonomy)
+            return self._shared
+        try:
+            client, facts = open_firestore(self.runtime.firestore_credentials, self.paths.root)
+        except StorageError as exc:
+            raise StorageError(f"{exc}. To read the local copy instead, use --offline") from exc
         from trellis_data.storage.firestore_store import FirestoreBudget, FirestoreStore
 
-        budget = FirestoreBudget(client, self.firestore_config)
-        return FirestoreStore(client, budget, self.taxonomy), facts
+        config = self.firestore_config
+
+        def check_writable() -> None:
+            problems = facts().problems(config)
+            if problems:
+                raise StorageError("not safe to write: " + "; ".join(problems))
+
+        remote = FirestoreStore(client, FirestoreBudget(client, config), self.taxonomy)
+        self._shared = CachedCases(cache, remote, self.taxonomy, check_writable)
+        if is_due(self.backups, datetime.now(UTC)):
+            self._notify(f"Weekly backup saved: {self.backup()}")
+        return self._shared
+
+    @property
+    def backups(self) -> Path:
+        """Where backups are kept."""
+        return self.runtime.home / "backups"
+
+    def backup(self) -> Path:
+        """Save every case, old version, source and pack to a new backup file."""
+        cases, documents = self.shared_store().everything()
+        return write_backup(self.backups, cases, documents, datetime.now(UTC))
 
     def guidance(self, domain: str) -> str:
         """Drafting guidance (generic prompt + this domain's rules and targets)."""

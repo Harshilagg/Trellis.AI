@@ -1,0 +1,45 @@
+# Healthcare (India) source documents: Indian issuers only. Foreign datasets are never sources.
+region: india
+
+# Declared in the bfsi domain, used here too.
+shared_documents:
+  bfsi: [regulations_2024, master_circular_2024]
+
+documents:
+  - doc_id: icmr_stw
+    title: ICMR Standard Treatment Workflows (2019 to 2026, one section per workflow)
+    path: data/raw/sources/health/icmr_workflows.jsonl
+    format: records
+    record_prefix: icmr-stw-
+    source_url: https://www.icmr.gov.in
+    publisher: Indian Council of Medical Research
+    licence: free reproduction if accurate and prominently credited; not third-party material
+    notes: Written for doctors, extracted from flowcharts, so check the order against the PDF.
+  - doc_id: dpco_2013
+    title: Drugs (Prices Control) Order, 2013, as amended to 25 May 2023 (one section per page)
+    path: data/raw/sources/health/nppa_medicine_rules_and_prices.jsonl
+    format: records
+    record_prefix: nppa-dpco_all-
+    source_url: https://nppa.gov.in
+    publisher: National Pharmaceutical Pricing Authority
+    licence: free reproduction if accurate and prominently credited
+    notes: Paragraphs 11, 14, 15, 24 and 29 were changed by dpco_2026. Cite that instead.
+  - doc_id: dpco_2026
+    title: Drugs (Prices Control) Amendment Order, 2026
+    path: data/raw/sources/health/nppa_medicine_rules_and_prices.jsonl
+    format: records
+    record_prefix: nppa-dpco_2026-
+    source_url: https://nppa.gov.in
+    publisher: National Pharmaceutical Pricing Authority
+    licence: free reproduction if accurate and prominently credited
+    effective_date: 2026-06-30
+  - doc_id: nlem_2022
+    title: National List of Essential Medicines, 2022 (one section per page)
+    path: data/raw/sources/health/nppa_medicine_rules_and_prices.jsonl
+    format: records
+    record_prefix: nppa-nlem2022-
+    source_url: https://nppa.gov.in
+    publisher: National Pharmaceutical Pricing Authority
+    licence: free reproduction if accurate and prominently credited
+    effective_date: 2022-11-11
+# The 2022 ceiling-price list is left out: its prices are out of date.

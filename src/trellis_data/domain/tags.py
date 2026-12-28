@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
 
@@ -13,9 +14,8 @@ from pydantic import Field, model_validator
 from trellis_core.domain.cases import Frozen
 from trellis_data.domain.errors import TagError
 from trellis_data.domain.models import DraftCase, ReviewStatus
-from trellis_data.domain.text import sentence_count, similarity
+from trellis_data.domain.text import sentence_count
 
-NEAR_DUPLICATE = 0.8
 RESTRICTED_QUOTE_WORDS = 60  # all quotes of a restricted case together
 RESTRICTED_QUOTE_SENTENCES = 2
 
@@ -169,46 +169,91 @@ class StoredCase(Frozen):
         return _digest(self.model_dump(mode="json"))
 
 
-class CaseHome(Frozen):
-    """Where one existing case belongs (input to the first migration)."""
+@dataclass(frozen=True)
+class Located:
+    """Where a stored case is, without its content."""
 
-    task: str  # sector.subsector.task
+    path: str
+    record_hash: str
+    tags: CaseTags
+
+
+def case_path(case: StoredCase) -> str:
+    """The document path of a case: its home in the taxonomy."""
+    t = case.tags
+    return "/".join(("cases", t.sector, t.subsector, t.task, "items", case.id))
+
+
+def located(cases: Iterable[StoredCase]) -> dict[str, Located]:
+    """Case id -> where it is stored."""
+    return {c.id: Located(case_path(c), c.record_hash, c.tags) for c in cases}
+
+
+def _reviewer(status: ReviewStatus) -> str:
+    return "none" if status in (ReviewStatus.DRAFT, ReviewStatus.UNREVIEWED) else "human"
+
+
+def with_case(stored: StoredCase, case: DraftCase) -> StoredCase:
+    """The same record holding an edited case; tags that follow from the case are updated."""
+    changes = {
+        "language": case.language.value,
+        "review_status": case.review_status,
+        "reviewer_type": _reviewer(case.review_status),
+        "source_id": case.source.doc_id,
+        "valid_from": case.source.effective_date,
+    }
+    return StoredCase(case=case, tags=CaseTags(**{**stored.tags.model_dump(), **changes}))
+
+
+def not_scorable(tags: CaseTags) -> str | None:
+    """Why a case must never be scored, or None if it may be."""
+    if tags.pool is Pool.FOR_SALE:
+        return "it is in the for_sale pool"
+    if tags.use is Use.REFERENCE:
+        return "it is a reference case"
+    if tags.review_status is ReviewStatus.DRAFT:
+        return "it is a draft that was not reviewed yet"
+    if tags.review_status is ReviewStatus.REJECTED:
+        return "it was rejected in review"
+    return None
+
+
+class NewCase(Frozen):
+    """One line of a drafting file: a case and its place in the taxonomy."""
+
+    home: str  # sector.subsector.task
     also_relevant_to: list[str] = Field(default_factory=list)
-    use: Use = Use.SCORING
+    case: DraftCase
 
 
-def tag_cases(
-    cases: Sequence[DraftCase],
-    homes: Mapping[str, CaseHome],
-    public_ids: frozenset[str],
+def tag_new(
+    new: Sequence[NewCase],
     confidential_docs: frozenset[str],
     licences: Mapping[str, str],
     taxonomy: Taxonomy,
 ) -> list[StoredCase]:
-    """Attach tags to drafted cases; every problem is reported at once."""
+    """New cases as they are stored: always a draft, always private."""
     problems: list[str] = []
     out: list[StoredCase] = []
-    for case in cases:
-        home = homes.get(case.id)
-        if home is None or home.task.count(".") != 2:
-            problems.append(f"{case.id}: needs a home as sector.subsector.task")
-            continue
-        sector, subsector, task = home.task.split(".")
+    for item in new:
+        case = item.case.model_copy(update={"review_status": ReviewStatus.DRAFT})
+        sector, _, rest = item.home.partition(".")
+        subsector, _, task = rest.partition(".")
+        if case.domain != sector:
+            problems.append(f"{case.id}: domain is {case.domain!r} but its home is {item.home!r}")
         try:
             tags = CaseTags(
                 sector=sector,
                 subsector=subsector,
                 task=task,
                 language=case.language.value,
-                reviewer_type="none" if case.review_status is ReviewStatus.UNREVIEWED else "human",
-                review_status=case.review_status,
+                review_status=ReviewStatus.DRAFT,
                 source_id=case.source.doc_id,
                 licence=licences.get(case.source.doc_id, ""),
                 valid_from=case.source.effective_date,
-                pool=Pool.PUBLIC if case.id in public_ids else Pool.PRIVATE_TEST,
+                pool=Pool.PRIVATE_TEST,
                 restricted=case.source.doc_id in confidential_docs,
-                also_relevant_to=home.also_relevant_to,
-                use=home.use,
+                also_relevant_to=item.also_relevant_to,
             )
             stored = StoredCase(case=case, tags=tags)
         except ValueError as exc:
@@ -216,21 +261,9 @@ def tag_cases(
             continue
         problems += [f"{case.id}: {p}" for p in taxonomy.check(tags)]
         out.append(stored)
-    problems += [f"{i}: has a home but no case" for i in sorted(set(homes) - {c.id for c in cases})]
-    problems += [f"{i}: public but unknown" for i in sorted(public_ids - {c.id for c in cases})]
-    problems += pool_conflicts(out)
+    ids = [c.id for c in out]
+    problems += [f"{i}: used twice" for i in sorted({i for i in ids if ids.count(i) > 1})]
     if problems:
         more = f"\n  ... and {len(problems) - 15} more" if len(problems) > 15 else ""
         raise TagError("cases can't be tagged:\n  " + "\n  ".join(problems[:15]) + more)
     return out
-
-
-def pool_conflicts(cases: Sequence[StoredCase]) -> list[str]:
-    """Near-identical questions that sit in different pools (a leak between pools)."""
-    return [
-        f"{a.id} and {b.id} are near-duplicates in different pools"
-        for i, a in enumerate(cases)
-        for b in cases[i + 1 :]
-        if a.tags.pool is not b.tags.pool
-        and similarity(a.case.question, b.case.question) >= NEAR_DUPLICATE
-    ]

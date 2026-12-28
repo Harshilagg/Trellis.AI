@@ -56,6 +56,7 @@ PAID_PATTERN = re.compile(
 )
 DAILY_PATTERN = re.compile(r"per day|\bRPD\b|\bTPD\b|PerDay|daily", re.IGNORECASE)
 SNIPPET_CHARS = 200
+CHARS_PER_TOKEN = 3  # rough, on the safe side for English
 
 
 class FreeCheckError(TrellisError):
@@ -356,6 +357,25 @@ def _retry_after(response: httpx.Response) -> float | None:
         return None
 
 
+def token_wait(headers: Mapping[str, str], body: Mapping[str, Any]) -> float:
+    """Seconds until a request like this one fits the provider's tokens-per-minute limit.
+
+    Groq counts the prompt plus the whole output allowance when a request arrives, and reports
+    what is left on every reply. Returns 0 for providers that don't.
+    """
+    try:
+        limit = float(headers["x-ratelimit-limit-tokens"])
+        remaining = float(headers["x-ratelimit-remaining-tokens"])
+    except (KeyError, ValueError):
+        return 0.0
+    allowance = body.get("max_completion_tokens") or body.get("max_tokens") or 0
+    prompt = len(json.dumps(body.get("messages", []), ensure_ascii=False)) / CHARS_PER_TOKEN
+    needed = min(limit, float(allowance) + prompt)
+    if limit <= 0 or needed <= remaining:
+        return 0.0
+    return (needed - remaining) / (limit / 60)
+
+
 class GuardedTransport(httpx.AsyncBaseTransport):
     """httpx transport enforcing the guard. Opens a fresh connection per request, so it works
     across separate event loops (the cross-check calls asyncio.run per request)."""
@@ -375,6 +395,7 @@ class GuardedTransport(httpx.AsyncBaseTransport):
         self._sleep = sleep
         self._keys = dict(keys or {})
         self._next_slot: dict[str, float] = {}
+        self._model_slot: dict[tuple[str, str], float] = {}
 
     def _provider_for(self, request: httpx.Request) -> str | None:
         """The provider this request spends from: matched by URL, then by the key it carries."""
@@ -397,10 +418,11 @@ class GuardedTransport(httpx.AsyncBaseTransport):
             "its usage could not be charged to the right budget"
         )
 
-    async def _pace(self, provider: str) -> None:
+    async def _pace(self, provider: str, model_id: str) -> None:
         interval = self._budget.models.providers[provider].min_interval_s
         now = time.monotonic()
-        slot = max(now, self._next_slot.get(provider, 0.0))
+        tokens_free = self._model_slot.get((provider, model_id), 0.0)
+        slot = max(now, self._next_slot.get(provider, 0.0), tokens_free)
         self._next_slot[provider] = slot + interval
         if slot > now:
             await self._sleep(slot - now)
@@ -411,15 +433,16 @@ class GuardedTransport(httpx.AsyncBaseTransport):
         if provider is None or request.method != "POST":
             return await self._send(request)
         try:
-            model_id = str(json.loads(request.content or b"{}").get("model", ""))
+            body = json.loads(request.content or b"{}")
         except ValueError:
-            model_id = ""
+            body = {}
+        model_id = str(body.get("model", ""))
         if (provider, model_id) not in self._verified:
             raise UnapprovedModelError(
                 f"{provider}/{model_id or '?'} was not verified free for this run; refusing"
             )
         self._refuse_skipped(provider, model_id)
-        await self._pace(provider)
+        await self._pace(provider, model_id)
         self._refuse_skipped(provider, model_id)  # it may have tripped while this one waited
         self._budget.acquire(provider, model_id)
         try:
@@ -440,6 +463,8 @@ class GuardedTransport(httpx.AsyncBaseTransport):
                 raise ModelSkipped(self._budget.display_name(provider, model_id), why)
         else:
             self._budget.breaker.succeeded(provider, model_id)
+            wait = token_wait(response.headers, body)
+            self._model_slot[(provider, model_id)] = time.monotonic() + wait
         return response
 
     def _refuse_skipped(self, provider: str, model_id: str) -> None:

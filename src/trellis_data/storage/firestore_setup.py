@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import re
 import stat
+from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +15,7 @@ from trellis_data.domain.errors import StorageError
 
 TIMEOUT_S = 20
 SCOPE = "https://www.googleapis.com/auth/cloud-platform"
+SIGN_IN_TIMEOUT_S = 10
 _COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/", re.DOTALL)
 _ALLOW = re.compile(r"\ballow\b[^;]*;")
 
@@ -111,12 +114,15 @@ def _facts(session: Any, project: str) -> DatabaseFacts:
     )
 
 
-def open_firestore(path: Path | None, repo: Path) -> tuple[Any, DatabaseFacts]:
-    """A client plus the facts to check before writing. Never logs the key or project."""
+def open_firestore(path: Path | None, repo: Path) -> tuple[Any, Callable[[], DatabaseFacts]]:
+    """A client, and a function that asks Google for the facts to check before writing.
+
+    Never logs the key or project.
+    """
     key = check_credentials_file(path, repo)
     try:
         from google.auth.exceptions import GoogleAuthError
-        from google.auth.transport.requests import AuthorizedSession
+        from google.auth.transport.requests import AuthorizedSession, Request
         from google.cloud import firestore
         from google.oauth2 import service_account
         from requests import RequestException
@@ -126,8 +132,17 @@ def open_firestore(path: Path | None, repo: Path) -> tuple[Any, DatabaseFacts]:
         account: Any = service_account.Credentials  # google-auth ships partial types
         open_session: Any = AuthorizedSession
         credentials = account.from_service_account_file(str(key))
-        session = open_session(credentials.with_scopes([SCOPE]))
-        facts = _facts(session, credentials.project_id)
+        credentials = credentials.with_scopes([SCOPE])
+        # Sign in now: with no network this fails in seconds, the client alone takes minutes.
+        credentials.refresh(partial(Request(), timeout=SIGN_IN_TIMEOUT_S))
+        session = open_session(credentials)
     except (GoogleAuthError, RequestException, ValueError) as exc:
-        raise StorageError(f"can't reach Firestore ({type(exc).__name__})") from exc
+        raise StorageError(f"can't open Firestore ({type(exc).__name__})") from exc
+
+    def facts() -> DatabaseFacts:
+        try:
+            return _facts(session, credentials.project_id)
+        except (GoogleAuthError, RequestException, ValueError) as exc:
+            raise StorageError(f"can't reach Firestore ({type(exc).__name__})") from exc
+
     return firestore.Client(project=credentials.project_id, credentials=credentials), facts
