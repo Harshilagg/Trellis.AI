@@ -99,9 +99,9 @@ class CrossCheck:
                     calls[model.name] += 1
                     try:
                         text = asyncio.run(model.complete(test_case.messages()))
-                    except DailyCapReached:
+                    except DailyCapReached as exc:
                         capped.append(model.name)
-                        self._progress(f"{model.name}: daily cap reached, skipping it this run")
+                        self._progress(f"{exc}; skipping it this run")
                         continue
                     except ModelCallError as exc:
                         failures += 1
@@ -158,9 +158,9 @@ class CrossCheck:
                 calls[self._judge_name] += 1
             try:
                 results.append(self._grader.grade(test_case, answer.answer, spec))
-            except DailyCapReached:
+            except DailyCapReached as exc:
                 capped.append(self._judge_name)
-                self._progress(f"{self._judge_name}: daily cap reached, judging resumes next run")
+                self._progress(f"{exc}; judging resumes next run")
                 results.append(None)
         if previous is not None and previous.results == results:
             return None

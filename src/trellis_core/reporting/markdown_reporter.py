@@ -14,6 +14,7 @@ from trellis_core.reporting._view import (
     ms,
     pct,
     split_unanswered,
+    stopped_early,
     usd,
 )
 
@@ -40,6 +41,8 @@ class MarkdownReporter:
         lines = self._header(report)
         for name, what in unanswered:
             lines += [f"- **{name}: no result** ({what})"]
+        for name, why in stopped_early(report):
+            lines += [f"- **{name}: stopped early**, not every case was run ({why})"]
         lines += ["", *self._targets(report)]
         lines += self._categories(report)
         lines += self._breakdowns(report) + self._failures(report)
@@ -55,6 +58,7 @@ class MarkdownReporter:
             *banner,
             f"- Run: `{m.run_id}` · {m.created_at:%Y-%m-%d %H:%M UTC}",
             f"- Targets: {', '.join(m.targets)} · Repeats: {m.repeats} · Judge: {judge}",
+            *([f"- System prompt: {m.system_prompt}"] if m.system_prompt else []),
             "",
         ]
 

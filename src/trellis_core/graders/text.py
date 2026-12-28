@@ -7,7 +7,7 @@ import re
 from pydantic import Field, field_validator
 
 from trellis_core.domain.results import GradeResult, GraderSpec, TestCase
-from trellis_core.graders._params import GraderParams, normalize, parse_params
+from trellis_core.graders._params import GraderParams, normalize, parse_params, plain
 
 
 class ExactParams(GraderParams):
@@ -44,6 +44,11 @@ class RegexParams(GraderParams):
         return re.compile(self.pattern, re.IGNORECASE if self.ignore_case else 0)
 
 
+def _matches(pattern: re.Pattern[str], answer: str) -> bool:
+    """Search the answer as written, and without its formatting."""
+    return bool(pattern.search(answer) or pattern.search(plain(answer)))
+
+
 class ExactGrader:
     """Passes when the whole answer equals the expected value (whitespace-insensitive)."""
 
@@ -70,9 +75,10 @@ class _PhraseGrader:
         self._params = params
 
     def _found(self, answer: str) -> list[str]:
-        haystack = normalize(answer, self._params.case_sensitive)
+        sensitive = self._params.case_sensitive
+        texts = (normalize(answer, sensitive), normalize(plain(answer), sensitive))
         return [
-            v for v in self._params.values if normalize(v, self._params.case_sensitive) in haystack
+            v for v in self._params.values if any(normalize(v, sensitive) in text for text in texts)
         ]
 
 
@@ -139,7 +145,7 @@ class RegexMatchGrader:
 
     async def grade(self, case: TestCase, answer: str) -> GradeResult:
         """Search for the pattern anywhere in the answer."""
-        if self._pattern.search(answer):
+        if _matches(self._pattern, answer):
             return GradeResult.ok(f"matched /{self._pattern.pattern}/")
         return GradeResult.fail(f"no match for /{self._pattern.pattern}/")
 
@@ -157,6 +163,6 @@ class RegexAbsentGrader:
 
     async def grade(self, case: TestCase, answer: str) -> GradeResult:
         """Fail if the forbidden pattern appears."""
-        if self._pattern.search(answer):
+        if _matches(self._pattern, answer):
             return GradeResult.fail(f"forbidden pattern /{self._pattern.pattern}/ present")
         return GradeResult.ok("forbidden pattern absent")

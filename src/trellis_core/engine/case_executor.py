@@ -7,12 +7,15 @@ import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from trellis_core.domain.errors import RunAbort, TargetError
+from trellis_core.domain.enums import Role
+from trellis_core.domain.errors import DailyCapReached, RunAbort, TargetError
 from trellis_core.domain.results import (
+    JUDGE_ERROR_PREFIX,
     CaseResult,
     GradeResult,
     GraderOutcome,
     GraderSpec,
+    Message,
     TargetRequest,
     TestCase,
     TokenUsage,
@@ -38,7 +41,13 @@ class CaseExecutor:
         self._costs = costs
         self._clock = clock
 
-    async def execute(self, prepared: PreparedCase, target: Target, repeat: int) -> CaseResult:
+    async def execute(
+        self,
+        prepared: PreparedCase,
+        target: Target,
+        repeat: int,
+        system_prompt: str | None = None,
+    ) -> CaseResult:
         """Return a CaseResult; target failures become error results, never exceptions."""
         case = prepared.case
         started_at = self._clock.now()
@@ -51,7 +60,7 @@ class CaseExecutor:
             "started_at": started_at,
         }
         try:
-            response = await target.send(build_request(case))
+            response = await target.send(build_request(case, system_prompt))
         except TargetError as exc:
             latency = (self._clock.monotonic() - start) * 1000
             return CaseResult(**base, error=str(exc), latency_ms=latency)
@@ -74,12 +83,13 @@ class CaseExecutor:
         )
 
 
-def build_request(case: TestCase) -> TargetRequest:
-    """Translate a TestCase into the request a Target receives."""
+def build_request(case: TestCase, system_prompt: str | None = None) -> TargetRequest:
+    """The request a Target receives: the run's system prompt, then the case's own messages."""
+    before = [Message(role=Role.SYSTEM, content=system_prompt)] if system_prompt else []
     metadata = {k: v for k, v in case.metadata.items() if isinstance(v, str)}
     return TargetRequest(
         case_id=case.id,
-        messages=case.messages(),
+        messages=[*before, *case.messages()],
         context=case.context,
         tools=case.tools,
         metadata=metadata or None,
@@ -101,6 +111,10 @@ async def _safe_grade(
     """A crashing grader is a bug in Trellis, not in the model: record it as skipped."""
     try:
         result = await grader.grade(case, answer)
+    except (
+        DailyCapReached
+    ) as exc:  # the judge is used up or down today: keep the answer, judge it later
+        result = GradeResult.skip(f"{JUDGE_ERROR_PREFIX}: {exc}")
     except RunAbort:
         raise  # daily cap / paid tier: stop the run, don't record a skipped grade
     except Exception as exc:  # robustness boundary: one bad grader must not kill a run

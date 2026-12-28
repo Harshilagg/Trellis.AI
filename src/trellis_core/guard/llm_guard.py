@@ -5,7 +5,9 @@
 2. refuses the request once the model's (or provider's) daily cap is used, counting every
    attempt in a rolling 24-hour window (stricter than any calendar-day reset);
 3. paces requests per provider;
-4. after the response: a billing / paid-tier / credits error stops the whole run
+4. skips a model for the rest of the day after 3 errors in a row (ModelSkipped), so an outage
+   can't use up the budget;
+5. after the response: a billing / paid-tier / credits error stops the whole run
    (PaidTierError, never retried, no fallback); a daily-quota 429 stops that model
    (DailyCapReached).
 Requests to other hosts (local targets, Hugging Face) pass through untouched.
@@ -28,7 +30,7 @@ import time
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -36,6 +38,7 @@ import httpx
 
 from trellis_core.domain.errors import (
     DailyCapReached,
+    ModelSkipped,
     PaidTierError,
     TrellisError,
     UnapprovedModelError,
@@ -44,7 +47,7 @@ from trellis_core.guard.llm_models import LLM, FreeCheck, ModelsFile
 
 WINDOW = timedelta(hours=24)
 MAX_SHORT_WAIT_S = 90.0
-MAX_CONSECUTIVE_429 = 3  # e.g. OpenRouter 'rate-limited upstream': don't burn the cap
+MAX_CONSECUTIVE_ERRORS = 3  # any mix of HTTP errors, timeouts and failed connections
 PAID_PATTERN = re.compile(
     r"billing|paid tier|pay[- ]as[- ]you[- ]go|upgrade (your )?(plan|tier|account)|purchase|"
     r"payment required|insufficient (credits|balance|funds)|add credits|prepa(id|yment)|"
@@ -103,6 +106,57 @@ class UsageLedger:
             handle.write(json.dumps(row) + "\n")
 
 
+# ---------------------------------------------------------------- breaker
+
+
+class Breaker:
+    """Skips a model for the rest of the (local) day after several errors in a row.
+
+    Skips are kept in a file, so a second run on the same day doesn't try the model again.
+    """
+
+    def __init__(self, path: Path, now: Callable[[], datetime]) -> None:
+        self._path = path
+        self._now = now
+        self._streak: Counter[tuple[str, str]] = Counter()
+        self._skipped: dict[tuple[str, str], tuple[date, str]] = {}
+        if path.is_file():
+            for line in path.read_text("utf-8").splitlines():
+                try:
+                    row = json.loads(line)
+                    day = date.fromisoformat(row["day"])
+                    self._skipped[(row["provider"], row["model"])] = (day, row["why"])
+                except (ValueError, KeyError):
+                    continue  # torn last line from a killed run
+
+    def _today(self) -> date:
+        return self._now().astimezone().date()
+
+    def skipped(self, provider: str, model: str) -> str | None:
+        """Why the model is skipped today, or None if it may be used."""
+        day, why = self._skipped.get((provider, model), (None, None))
+        return why if day == self._today() else None
+
+    def succeeded(self, provider: str, model: str) -> None:
+        """A good response ends the streak."""
+        self._streak[(provider, model)] = 0
+
+    def failed(self, provider: str, model: str, error: str) -> str | None:
+        """Count one error; return the reason if this one trips the breaker."""
+        key = (provider, model)
+        self._streak[key] += 1
+        if self._streak[key] < MAX_CONSECUTIVE_ERRORS:
+            return None
+        self._streak[key] = 0
+        why = f"{MAX_CONSECUTIVE_ERRORS} errors in a row, last: {error}"
+        self._skipped[key] = (self._today(), why)
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        with self._path.open("a", encoding="utf-8") as handle:
+            row = {"day": str(self._today()), "provider": provider, "model": model, "why": why}
+            handle.write(json.dumps(row) + "\n")
+        return why
+
+
 # ---------------------------------------------------------------- budget
 
 
@@ -135,6 +189,7 @@ class Budget:
         self.models = models
         self.ledger = ledger
         self.run = run
+        self.breaker = Breaker(ledger.path.with_name("breaker.jsonl"), ledger.now)
         self.this_run: Counter[tuple[str, str]] = Counter()
 
     def _llm(self, provider: str, model_id: str) -> LLM | None:
@@ -142,6 +197,16 @@ class Budget:
             if llm.provider == provider and llm.model == model_id:
                 return llm
         return None
+
+    def display_name(self, provider: str, model_id: str) -> str:
+        """The model's name in config/models.yaml, or provider/model id."""
+        llm = self._llm(provider, model_id)
+        return llm.name if llm else f"{provider}/{model_id}"
+
+    def skipped_today(self) -> dict[str, str]:
+        """{model name: why} for every configured model the breaker is skipping."""
+        reasons = {m.name: self.breaker.skipped(m.provider, m.model) for m in self.models.models}
+        return {name: why for name, why in reasons.items() if why}
 
     def remaining(self, llm: LLM) -> Remaining:
         """Current budget for one model."""
@@ -310,7 +375,6 @@ class GuardedTransport(httpx.AsyncBaseTransport):
         self._sleep = sleep
         self._keys = dict(keys or {})
         self._next_slot: dict[str, float] = {}
-        self._consecutive_429: Counter[tuple[str, str]] = Counter()
 
     def _provider_for(self, request: httpx.Request) -> str | None:
         """The provider this request spends from: matched by URL, then by the key it carries."""
@@ -354,29 +418,34 @@ class GuardedTransport(httpx.AsyncBaseTransport):
             raise UnapprovedModelError(
                 f"{provider}/{model_id or '?'} was not verified free for this run; refusing"
             )
+        self._refuse_skipped(provider, model_id)
         await self._pace(provider)
+        self._refuse_skipped(provider, model_id)  # it may have tripped while this one waited
         self._budget.acquire(provider, model_id)
-        response = await self._send(request)
-        key = (provider, model_id)
+        try:
+            response = await self._send(request)
+        except (httpx.HTTPError, asyncio.CancelledError) as exc:  # cancelled = timed out
+            self._budget.breaker.failed(provider, model_id, type(exc).__name__)
+            raise
         if response.status_code == httpx.codes.TOO_MANY_REQUESTS:
-            self._consecutive_429[key] += 1
             wait = _retry_after(response) or 0.0
             if wait <= MAX_SHORT_WAIT_S:
                 # Hold this provider's next request until the provider says it's allowed.
                 hold = time.monotonic() + max(wait, 5.0) + 0.5
                 self._next_slot[provider] = max(self._next_slot.get(provider, 0.0), hold)
-        else:
-            self._consecutive_429[key] = 0
         if response.status_code >= httpx.codes.BAD_REQUEST:
             self._inspect_error(provider, model_id, response)
-        if self._consecutive_429[key] >= MAX_CONSECUTIVE_429:
-            llm = self._budget._llm(provider, model_id)
-            raise DailyCapReached(
-                llm.name if llm else f"{provider}/{model_id}",
-                why=f"{MAX_CONSECUTIVE_429} rate-limit responses in a row; stopping to save the "
-                "daily budget, try later",
-            )
+            why = self._budget.breaker.failed(provider, model_id, f"HTTP {response.status_code}")
+            if why:
+                raise ModelSkipped(self._budget.display_name(provider, model_id), why)
+        else:
+            self._budget.breaker.succeeded(provider, model_id)
         return response
+
+    def _refuse_skipped(self, provider: str, model_id: str) -> None:
+        why = self._budget.breaker.skipped(provider, model_id)
+        if why:
+            raise ModelSkipped(self._budget.display_name(provider, model_id), why)
 
     async def _send(self, request: httpx.Request) -> httpx.Response:
         transport = self._inner()

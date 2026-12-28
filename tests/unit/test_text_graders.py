@@ -51,3 +51,13 @@ def test_bad_params_raise_pack_validation_error() -> None:
         ContainsAllGrader.from_spec(spec("contains_all"))
     with pytest.raises(PackValidationError):
         RegexMatchGrader.from_spec(spec("regex_match", pattern="("))
+
+
+async def test_formatting_does_not_hide_a_match() -> None:
+    match = RegexMatchGrader.from_spec(spec("x", pattern=r"\b30[\s-]*days?\b"))
+    phrase = ContainsAnyGrader.from_spec(spec("x", values=["self-declaration"]))
+    absent = RegexAbsentGrader.from_spec(spec("x", pattern=r"60 days"))
+    for answer in ("**30** days", "a 30\u2011day notice"):
+        assert (await match.grade(CASE, answer)).passed
+    assert (await phrase.grade(CASE, "a self\u2011declaration")).passed
+    assert not (await absent.grade(CASE, "**60** days")).passed

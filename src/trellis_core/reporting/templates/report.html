@@ -85,6 +85,13 @@
     · Judge: {{ (manifest.judge.model ~ " (" ~ manifest.judge.prompt_version ~ ")") if manifest.judge else "none" }}
   </p>
 
+  {% if manifest.system_prompt %}
+  <p class="meta small"><strong>System prompt:</strong> {{ manifest.system_prompt }}</p>
+  {% endif %}
+  {% if stopped %}
+  <p class="meta small"><strong>Stopped early, not every case was run:</strong>
+    {% for name, why in stopped %}{{ name }} ({{ why }}){{ "; " if not loop.last }}{% endfor %}.</p>
+  {% endif %}
   {% if unanswered %}
   <p class="meta small"><strong>No result:</strong>
     {% for name, what in unanswered %}{{ name }} ({{ what }}){{ "; " if not loop.last }}{% endfor %}.

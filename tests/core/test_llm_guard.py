@@ -12,8 +12,14 @@ import httpx
 import pytest
 from pydantic import ValidationError
 
-from trellis_core.domain.errors import DailyCapReached, PaidTierError, UnapprovedModelError
+from trellis_core.domain.errors import (
+    DailyCapReached,
+    ModelSkipped,
+    PaidTierError,
+    UnapprovedModelError,
+)
 from trellis_core.guard.llm_guard import (
+    Breaker,
     Budget,
     FreeCheckError,
     GuardedTransport,
@@ -313,3 +319,50 @@ def test_a_cross_check_model_cannot_be_ranked_through_another_key() -> None:
     sneaky = m("x", "groq_2", "c0", ["ranked"])
     with pytest.raises(ValidationError, match="must not be cross_check"):
         ModelsFile.model_validate({"providers": providers, "models": [*cross, judge, sneaky]})
+
+
+# ---------------------------------------------------------------- breaker
+
+
+def test_three_errors_in_a_row_skip_the_model_for_the_day(tmp_path: Path) -> None:
+    client, budget, sent = guarded(tmp_path, lambda r: httpx.Response(404, json={}))
+    for _ in range(2):
+        assert post(client, "https://or.test/v1", "b:free").status_code == 404
+    with pytest.raises(ModelSkipped, match="HTTP 404"):
+        post(client, "https://or.test/v1", "b:free")
+    with pytest.raises(ModelSkipped):  # refused without being sent or counted
+        post(client, "https://or.test/v1", "b:free")
+    assert len(sent) == 3
+    assert budget.ledger.used_by_provider("or") == 3
+    assert list(budget.skipped_today()) == ["r2"]
+    assert post(client, "https://groq.test/v1", "a").status_code == 404  # others still run
+
+
+def test_a_good_answer_ends_the_error_streak(tmp_path: Path) -> None:
+    replies = iter([500, 200, 500])
+    client, budget, _ = guarded(tmp_path, lambda r: httpx.Response(next(replies), json={}))
+    for _ in range(3):
+        post(client, "https://or.test/v1", "b:free")
+    assert budget.skipped_today() == {}
+
+
+def test_failed_connections_count_as_errors(tmp_path: Path) -> None:
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("down")
+
+    client, budget, _ = guarded(tmp_path, refuse)
+    for _ in range(3):
+        with pytest.raises(httpx.ConnectError):
+            post(client, "https://or.test/v1", "b:free")
+    assert "ConnectError" in budget.skipped_today()["r2"]
+
+
+def test_a_skip_survives_a_restart_and_ends_the_next_day(tmp_path: Path) -> None:
+    clock = [datetime(2026, 12, 29, 6, tzinfo=UTC)]
+    path = tmp_path / "breaker.jsonl"
+    first = Breaker(path, lambda: clock[0])
+    assert [first.failed("or", "b:free", "HTTP 503") for _ in range(3)][:2] == [None, None]
+    again = Breaker(path, lambda: clock[0])
+    assert "HTTP 503" in (again.skipped("or", "b:free") or "")
+    clock[0] += timedelta(days=1)
+    assert again.skipped("or", "b:free") is None

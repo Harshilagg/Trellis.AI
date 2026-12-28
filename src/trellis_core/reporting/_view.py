@@ -53,14 +53,25 @@ def split_unanswered(report: RunReport) -> tuple[RunReport, list[tuple[str, str]
     """
     out = [t for t in report.summary.targets if t.overall.unanswered]
     names = {t.target for t in out}
+    skipped = report.manifest.skipped_models
     notes = [
-        (t.target, f"all {t.overall.errors} requests failed" if t.overall.errors else "not run yet")
+        (
+            t.target,
+            skipped.get(t.target)
+            or (f"all {t.overall.errors} requests failed" if t.overall.errors else "not run yet"),
+        )
         for t in out
     ]
     kept = [t for t in report.summary.targets if t.target not in names]
     summary = report.summary.model_copy(update={"targets": kept})
     results = [r for r in report.results if r.target not in names]
     return report.model_copy(update={"summary": summary, "results": results}), notes
+
+
+def stopped_early(report: RunReport) -> list[tuple[str, str]]:
+    """(target, why) for targets that answered some cases before being skipped."""
+    skipped = report.manifest.skipped_models
+    return [(t.target, skipped[t.target]) for t in report.summary.targets if t.target in skipped]
 
 
 def counts(stats: Stats) -> str:

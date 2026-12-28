@@ -45,6 +45,12 @@ def print_free_evidence(verified: Mapping[tuple[str, str], str]) -> None:
         console.print(f"free: {provider}/{model}: {evidence}", markup=False, emoji=False)
 
 
+def print_skipped(budget: Budget) -> None:
+    """Report every model the breaker is skipping today."""
+    for name, why in budget.skipped_today().items():
+        err_console.print(f"[bold yellow]Skipped for the rest of today:[/] {name} ({why})")
+
+
 def usage_table(budget: Budget, planned: Mapping[str, int] | None, title: str) -> Table:
     """Requests per model and key. Pass `planned` ({model name: requests}) for a dry run."""
     count_column = "requests" if planned is None else "planned"

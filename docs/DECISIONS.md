@@ -91,3 +91,17 @@ Short record of choices made while building Trellis Evals, and why.
     failures, as in 3.
 40. **`trellis evals regrade` appends new grades to a run** and never calls the tested model, so a
     corrected grader doesn't cost quota and the earlier grades stay on file.
+41. **Three errors in a row skip a model for the rest of the day** (local date), on any mix of
+    HTTP errors, timeouts and failed connections. The skip is saved next to the usage log, so a
+    second run won't retry it. Other models carry on, and the report names what was skipped. A
+    skipped judge leaves answers "awaiting judge".
+42. **Resuming never asks a model twice for the same case.** If only the judge verdict is missing,
+    the saved answer is judged again. If a code grader already failed it, the judge isn't needed.
+43. **Text graders also check the answer without `**` and with plain hyphens,** because
+    "**30** days" and a non-breaking hyphen are formatting, not a different answer.
+44. **BFSI India packs run with a system prompt** (`config/system_prompts.yaml`) saying the
+    customers are Indian. Without it, models often answered with US rules. It belongs to the run,
+    not the cases; the manifest and reports show it, and runs with different prompts are never
+    merged.
+45. **When the judge's daily cap runs out, the run carries on** and leaves answers "awaiting
+    judge". The next resume judges them first.

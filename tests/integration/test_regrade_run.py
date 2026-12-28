@@ -8,7 +8,7 @@ import pytest
 from tests.factories import make_result
 from tests.unit.test_report_ci_breakdowns import MANIFEST
 from trellis_core.domain.enums import Verdict
-from trellis_core.domain.errors import ConfigError
+from trellis_core.domain.errors import ConfigError, DailyCapReached, ModelSkipped
 from trellis_core.domain.reports import RunReport
 from trellis_core.domain.results import GradeResult, GraderOutcome
 from trellis_core.engine.run_evaluation import RunRequest, is_done
@@ -73,3 +73,30 @@ def test_reports_leave_out_targets_that_never_answered() -> None:
         assert "all 1 requests failed" in text and "not run yet" in text
         assert "100.0%" in text and ">0.0%" not in text and "| 0.0%" not in text
         assert "Margin of error" in text
+
+
+def test_reports_name_models_the_breaker_skipped() -> None:
+    why = "3 errors in a row, last: HTTP 503"
+    manifest = MANIFEST.model_copy(
+        update={"targets": ["t", "down"], "skipped_models": {"t": why, "down": why}}
+    )
+    results = [make_result("a").model_copy(update={"target": "t"})]
+    report = RunReport(manifest=manifest, summary=summarize_run(manifest, results), results=results)
+    for reporter in (HtmlReporter(), MarkdownReporter()):
+        text = reporter.render(report).content
+        assert text.count(why) == 2 and "topped early" in text
+
+
+@pytest.mark.parametrize("stop", [ModelSkipped("judge", "HTTP 503"), DailyCapReached("judge")])
+async def test_an_unavailable_judge_leaves_the_answer_waiting(stop: Exception) -> None:
+    from trellis_core.domain.results import GraderSpec, TestCase
+    from trellis_core.engine.case_executor import PreparedCase, grade_answer
+
+    class Down:
+        async def grade(self, case: TestCase, answer: str) -> GradeResult:
+            raise stop
+
+    spec = GraderSpec(type="llm_judge", params={"rubric": "r"})
+    case = TestCase(id="a", category="groundedness", input="Hi", graders=[spec])
+    [grade] = await grade_answer(PreparedCase(case=case, graders=[(spec, Down())]), "x")
+    assert make_result("a").model_copy(update={"grades": [grade]}).awaiting_judge

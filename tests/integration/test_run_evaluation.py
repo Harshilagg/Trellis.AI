@@ -158,3 +158,93 @@ def test_models_file_targets_are_only_ranked_models() -> None:
     config = apply_models_file(AppConfig(), models)
     assert set(config.targets) == {"a"}  # not x, and no implicit mock
     assert config.judge is not None and config.judge.model == "j"
+
+
+async def test_a_skipped_model_does_not_stop_the_others(
+    container: Container, pack_path: Path
+) -> None:
+    from trellis_core.domain.errors import ModelSkipped
+
+    run = container.run_evaluation(concurrency=1)
+    inner = container.target("mock")._inner  # type: ignore[attr-defined]
+    original = inner.send
+    calls = {"n": 0}
+
+    async def down(request):  # type: ignore[no-untyped-def]
+        calls["n"] += 1
+        raise ModelSkipped("mock", "3 errors in a row, last: HTTP 404")
+
+    inner.send = down
+    request = RunRequest(pack_ref=str(pack_path), target_names=("mock",), run_id="skip")
+    outcome = await run.execute(request)  # finishes: a skip is not an abort
+    assert calls["n"] == 1 and outcome.results == []
+    assert "HTTP 404" in outcome.manifest.skipped_models["mock"]
+    assert container.result_store().load_manifest("skip").skipped_models
+
+    inner.send = original
+    resumed = await run.execute(RunRequest(run_id="skip", resume=True))
+    assert len(resumed.results) == 5 and resumed.manifest.skipped_models == {}
+
+
+async def test_resume_judges_a_saved_answer_without_asking_again(
+    container: Container, pack_path: Path
+) -> None:
+    from trellis_core.domain.results import GradeResult, GraderOutcome
+
+    run = container.run_evaluation(concurrency=1)
+    await run.execute(RunRequest(pack_ref=str(pack_path), target_names=("mock",), run_id="j"))
+    store = container.result_store()
+    first = next(r for r in store.load_results("j") if r.verdict is Verdict.PASSED)
+    outage = GraderOutcome(grader="llm_judge", result=GradeResult.skip("judge error: 503"))
+    # the older, finished row must not hide that the latest one still waits for its judge
+    store.append("j", first.model_copy(update={"answer": "kept", "grades": [outage]}))
+    assert run.plan(RunRequest(run_id="j", resume=True))["mock"][0] == 0
+
+    inner = container.target("mock")._inner  # type: ignore[attr-defined]
+    before = len(inner.calls)
+    outcome = await run.execute(RunRequest(run_id="j", resume=True))
+    assert len(inner.calls) == before
+    result = next(r for r in outcome.results if r.case_id == first.case_id)
+    assert result.answer == "kept" and not result.awaiting_judge
+
+
+async def test_system_prompt_is_sent_recorded_and_kept_on_resume(
+    container: Container, pack_path: Path
+) -> None:
+    from trellis_core.domain.enums import Role
+
+    run = container.run_evaluation(concurrency=1)
+    request = RunRequest(
+        pack_ref=str(pack_path), target_names=("mock",), run_id="sp", system_prompt="Be Indian."
+    )
+    outcome = await run.execute(request)
+    calls = container.target("mock")._inner.calls  # type: ignore[attr-defined]
+    assert all(c.messages[0].content == "Be Indian." for c in calls)
+    assert calls[0].messages[0].role is Role.SYSTEM
+    assert outcome.manifest.system_prompt == "Be Indian."
+    container.generate_report().execute("sp")
+    folder = container.result_store().run_dir("sp")
+    assert "Be Indian." in (folder / "report.html").read_text("utf-8")
+    assert "Be Indian." in (folder / "report.md").read_text("utf-8")
+    (folder / RESULTS_FILE).write_text("", "utf-8")
+    calls.clear()
+    await run.execute(RunRequest(run_id="sp", resume=True))
+    assert calls and all(c.messages[0].content == "Be Indian." for c in calls)
+
+
+async def test_resume_can_be_limited_to_some_targets(container: Container, pack_path: Path) -> None:
+    run = container.run_evaluation()
+    await run.execute(RunRequest(pack_ref=str(pack_path), target_names=("mock",), run_id="s"))
+    with pytest.raises(ConfigError, match="other"):
+        await run.execute(RunRequest(run_id="s", resume=True, target_names=("other",)))
+
+
+def test_only_bfsi_india_packs_have_a_system_prompt() -> None:
+    from trellis_core.config.system_prompts import system_prompt_for
+
+    prompt = system_prompt_for(Path("packs/bfsi_india_v0_public_sample.jsonl"))
+    assert prompt == (
+        "You are an assistant for customers of Indian banks, insurers and payment apps. "
+        "Answer under Indian law and regulation unless told otherwise."
+    )
+    assert system_prompt_for(Path("packs/general_v1.jsonl")) is None

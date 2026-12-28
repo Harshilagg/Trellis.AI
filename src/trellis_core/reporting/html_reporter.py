@@ -31,6 +31,7 @@ class HtmlReporter:
             report=report,
             manifest=report.manifest,
             unanswered=unanswered,
+            stopped=_view.stopped_early(report),
             targets=report.summary.targets,
             categories=_view.categories(report),
             category_stats=_view.category_stats,

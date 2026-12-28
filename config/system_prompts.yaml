@@ -1,0 +1,7 @@
+# System prompts sent with every case of a run, chosen by pack name (first match wins).
+# The prompt is saved in the run's manifest and shown in its reports. Cases stay unchanged.
+# Resuming a run keeps the prompt it started with.
+- packs: "bfsi_india_*"
+  text: >-
+    You are an assistant for customers of Indian banks, insurers and payment apps. Answer under
+    Indian law and regulation unless told otherwise.

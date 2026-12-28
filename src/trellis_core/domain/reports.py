@@ -21,6 +21,9 @@ class RunManifest(Frozen):
     created_at: datetime
     judge: JudgeIdentity | None = None
     label: str | None = None  # e.g. "Preview: 30 cases, wide confidence intervals"
+    system_prompt: str | None = None  # sent before every case
+    # target -> why it was skipped the last time this run was started or resumed
+    skipped_models: dict[str, str] = Field(default_factory=dict)
 
 
 class Stats(Frozen):

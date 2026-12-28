@@ -25,6 +25,19 @@ class DailyCapReached(RunAbort):
         self.model = model
 
 
+class ModelSkipped(DailyCapReached):
+    """Several errors in a row from one model: leave it alone for the rest of the day.
+
+    A run carries on with its other models. Code that only knows DailyCapReached stops using
+    this model, which is also right.
+    """
+
+    def __init__(self, model: str, why: str) -> None:
+        RunAbort.__init__(self, f"{model}: skipped for the rest of the day ({why})")
+        self.model = model
+        self.why = why
+
+
 class PaidTierError(RunAbort):
     """A provider error mentions billing, credits or a paid tier: stop, report, never fall back."""
 

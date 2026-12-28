@@ -30,6 +30,14 @@ def parse_params(model: type[ParamsT], spec: GraderSpec) -> ParamsT:
         raise PackValidationError(f"grader '{spec.type}': {problems}") from exc
 
 
+def plain(text: str) -> str:
+    """The text without bold marks and with ordinary hyphens.
+
+    Models write '**30** days' and '30\u2011day' (non-breaking hyphen); a pattern shouldn't care.
+    """
+    return text.replace("**", "").replace("\u2010", "-").replace("\u2011", "-")
+
+
 def normalize(text: str, case_sensitive: bool) -> str:
     """Collapse whitespace and (optionally) casefold, so matching ignores formatting."""
     collapsed = _WHITESPACE.sub(" ", text).strip()

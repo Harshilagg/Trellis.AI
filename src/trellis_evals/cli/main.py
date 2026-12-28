@@ -19,10 +19,12 @@ from trellis_core.cli.common import (
     err_console,
     handle_errors,
     print_free_evidence,
+    print_skipped,
     usage_table,
 )
 from trellis_core.config.logs import configure_logging
 from trellis_core.config.settings import AppConfig, apply_models_file, load_config
+from trellis_core.config.system_prompts import system_prompt_for
 from trellis_core.domain.errors import RunAbort
 from trellis_core.engine.compare_runs import CompareRuns, RunLocation
 from trellis_core.engine.run_evaluation import RunRequest
@@ -155,12 +157,17 @@ def run(
     label: Annotated[
         str | None, typer.Option(help="Banner shown on every report, e.g. 'Preview: ...'.")
     ] = None,
+    no_system_prompt: Annotated[
+        bool, typer.Option("--no-system-prompt", help="Ignore config/system_prompts.yaml.")
+    ] = False,
     config: ConfigOpt = None,
 ) -> None:
     """Run a pack against one or more targets, then write all reports."""
     base_dir, request = build_run_request(pack, target or [], repeats, resume, run_dir)
     if label:
         request = replace(request, label=label)
+    if pack is not None and not resume and not no_system_prompt:
+        request = replace(request, system_prompt=system_prompt_for(pack))
     app_config = load_config(config)
     budget: Budget | None = None
     transport = None
@@ -170,7 +177,7 @@ def run(
         names = list(request.target_names)
         if resume:
             store = JsonlResultStore(base_dir or app_config.run.output_dir)
-            names = store.load_manifest(request.run_id or "").targets
+            names = names or store.load_manifest(request.run_id or "").targets
         label = f"run-{request.run_id or 'new'}"
         budget, verified = _guard(app_config, models_file, names, label)
         transport = GuardedTransport(budget, verified, keys=provider_keys(models_file, os.environ))
@@ -188,6 +195,7 @@ def run(
                     planned[judge_name] = sum(j for _, j in plan.values())
                 assert budget is not None
                 console.print(usage_table(budget, planned, "Dry run: requests this run would make"))
+                print_skipped(budget)
                 console.print(
                     "Planned = first attempts (each retry counts against the cap too; judge "
                     "cache hits reduce it). The run stops cleanly at 'left' and resumes."
@@ -210,10 +218,18 @@ def run(
                 if budget is not None:
                     append_run_log(USAGE_DIR / "runs.jsonl", budget)
                     console.print(usage_table(budget, None, "Usage this run"))
+                    print_skipped(budget)
             container.generate_report(base_dir).execute(outcome.manifest.run_id)
             out = container.result_store(base_dir).run_dir(outcome.manifest.run_id)
         console.print(summary_table(outcome.summary))
         console.print(f"Reports: [bold]{out}/report.html[/] (also report.md, summary.json)")
+        if outcome.manifest.skipped_models:
+            err_console.print(
+                f"Not finished: {', '.join(outcome.manifest.skipped_models)}. Another day, run: "
+                f"trellis evals run --resume --run-dir {out}"
+                + (f" --models {models}" if models else "")
+            )
+            raise typer.Exit(EXIT_ERROR)
 
     run_async(go())
 
@@ -274,6 +290,7 @@ def regrade(
             finally:
                 append_run_log(USAGE_DIR / "runs.jsonl", budget)
                 console.print(usage_table(budget, None, "Usage"))
+                print_skipped(budget)
             for before, after in changes:
                 console.print(
                     f"  {after.target} {after.case_id}: {before.verdict} -> {after.verdict}",
