@@ -1,8 +1,8 @@
 from tests.factories import make_case
-from trellis_evals.adapters.graders.language import LanguageIsGrader
-from trellis_evals.adapters.graders.llm_judge import NO_JUDGE_REASON, llm_judge_factory
-from trellis_evals.domain.errors import JudgeError
-from trellis_evals.domain.models import GradeResult, GraderSpec, JudgeIdentity, JudgeRequest
+from trellis_core.domain.errors import JudgeError
+from trellis_core.domain.results import GradeResult, GraderSpec, JudgeIdentity, JudgeRequest
+from trellis_core.graders.language import LanguageIsGrader
+from trellis_core.graders.llm_judge import NO_JUDGE_REASON, llm_judge_factory
 
 CASE = make_case()
 

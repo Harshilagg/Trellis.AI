@@ -5,9 +5,9 @@ from __future__ import annotations
 import asyncio
 import json
 
-from trellis_core.models import GraderSpec, TestCase
-from trellis_evals.adapters.graders import BUILTIN_GRADERS
-from trellis_evals.domain.ports import Grader, GraderFactory
+from trellis_core.domain.cases import GraderSpec, TestCase
+from trellis_core.graders import BUILTIN_GRADERS
+from trellis_core.ports.evaluation import Grader, GraderFactory
 
 
 class EvalsCaseGrader:

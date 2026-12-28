@@ -2,9 +2,9 @@ from pathlib import Path
 
 import pytest
 
-from trellis_evals.config import AppConfig, load_config
+from trellis_core.config.settings import AppConfig, load_config
+from trellis_core.domain.errors import ConfigError
 from trellis_evals.container import Container
-from trellis_evals.domain.errors import ConfigError
 
 
 def test_defaults_include_mock() -> None:

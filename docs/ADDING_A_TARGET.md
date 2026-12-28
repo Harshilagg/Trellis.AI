@@ -26,7 +26,7 @@ Placeholders: `{{input}}` (last user turn), `{{context}}` (list of passages),
 
 ## Writing a new type (e.g. a gRPC or WebSocket bot)
 
-1. Create `src/trellis_evals/adapters/targets/<name>.py` with:
+1. Create `src/trellis_core/targets/<name>.py` with:
    - a class that has a `name` property and `async def send(request) -> TargetResponse`.
      Raise `TargetError(msg, retryable=True)` for transient failures (timeouts, 429,
      5xx) and `retryable=False` for permanent ones (400, 401).
@@ -34,7 +34,7 @@ Placeholders: `{{input}}` (last user turn), `{{context}}` (list of passages),
      `*_env` fields, read with `secret_from_env`.
    - a `build_<name>(name, raw_settings, deps) -> Target` function. `deps` provides a
      shared `httpx.AsyncClient` and the environment mapping.
-2. Add one line to `BUILTIN_TARGETS` in `adapters/targets/__init__.py`:
+2. Add one line to `BUILTIN_TARGETS` in `trellis_core/targets/__init__.py`:
    `("grpc_app", build_grpc_app),`
 3. Add a builder to `BUILDERS` in `tests/contracts/test_target_contract.py` (a healthy and
    a failing instance), plus unit tests for request/response mapping. Use

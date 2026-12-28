@@ -1,6 +1,6 @@
 from tests.factories import make_result
-from trellis_evals.domain.enums import Category
-from trellis_evals.domain.scoring import consistency, percentile, summarize_target, tally
+from trellis_core.domain.enums import Category
+from trellis_core.stats.scoring import consistency, percentile, summarize_target, tally
 
 
 def test_tally_excludes_skipped_from_pass_rate() -> None:

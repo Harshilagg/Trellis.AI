@@ -3,15 +3,15 @@ import json
 import httpx
 import pytest
 
-from trellis_evals.adapters.targets._json_path import extract, parse_path
-from trellis_evals.adapters.targets.cost import ApproxTokenCounter, Price, PriceTableCostEstimator
-from trellis_evals.adapters.targets.http_app import HttpAppTarget, render_template
-from trellis_evals.adapters.targets.mock import REFUSAL, MockTarget
-from trellis_evals.adapters.targets.openai_compatible import OpenAICompatibleTarget
-from trellis_evals.adapters.targets.retry import RetryingTarget
-from trellis_evals.domain.enums import Role
-from trellis_evals.domain.errors import TargetError
-from trellis_evals.domain.models import Message, TargetRequest, TokenUsage, ToolSpec
+from trellis_core.domain.enums import Role
+from trellis_core.domain.errors import TargetError
+from trellis_core.domain.results import Message, TargetRequest, TokenUsage, ToolSpec
+from trellis_core.targets._json_path import extract, parse_path
+from trellis_core.targets.cost import ApproxTokenCounter, Price, PriceTableCostEstimator
+from trellis_core.targets.http_app import HttpAppTarget, render_template
+from trellis_core.targets.mock import REFUSAL, MockTarget
+from trellis_core.targets.openai_compatible import OpenAICompatibleTarget
+from trellis_core.targets.retry import RetryingTarget
 
 
 def request(text: str = "hi", context: list[str] | None = None) -> TargetRequest:

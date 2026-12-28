@@ -2,11 +2,11 @@ from pathlib import Path
 
 import pytest
 
-from trellis_evals.adapters.storage.jsonl_result_store import RESULTS_FILE
-from trellis_evals.application.run_evaluation import RunRequest
+from trellis_core.domain.enums import Verdict
+from trellis_core.domain.errors import ConfigError, PackValidationError
+from trellis_core.engine.run_evaluation import RunRequest
+from trellis_core.storage.jsonl_result_store import RESULTS_FILE
 from trellis_evals.container import Container
-from trellis_evals.domain.enums import Verdict
-from trellis_evals.domain.errors import ConfigError, PackValidationError
 
 
 async def test_run_small_pack_against_mock(container: Container, pack_path: Path) -> None:
@@ -72,7 +72,7 @@ async def test_unknown_target_and_bad_pack(
 
 async def test_target_errors_are_recorded_not_raised(tmp_path: Path, pack_path: Path) -> None:
     from tests.fakes import FakeClock
-    from trellis_evals.config import AppConfig
+    from trellis_core.config.settings import AppConfig
 
     config = AppConfig.model_validate(
         {
@@ -99,7 +99,7 @@ async def test_target_errors_are_recorded_not_raised(tmp_path: Path, pack_path: 
 async def test_daily_cap_stops_the_run_cleanly_and_resume_finishes(
     container: Container, pack_path: Path
 ) -> None:
-    from trellis_core.errors import DailyCapReached, RunAbort
+    from trellis_core.domain.errors import DailyCapReached, RunAbort
 
     run = container.run_evaluation(concurrency=1)
     mock = container.target("mock")
@@ -129,8 +129,8 @@ async def test_daily_cap_stops_the_run_cleanly_and_resume_finishes(
 
 
 def test_models_file_targets_are_only_ranked_models() -> None:
-    from trellis_core.llm_models import ModelsFile
-    from trellis_evals.config import AppConfig, apply_models_file
+    from trellis_core.config.settings import AppConfig, apply_models_file
+    from trellis_core.guard.llm_models import ModelsFile
 
     models = ModelsFile.model_validate(
         {

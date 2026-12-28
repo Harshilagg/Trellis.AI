@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from tests.fakes import FakeClock
-from trellis_evals.config import AppConfig
+from trellis_core.config.settings import AppConfig
 from trellis_evals.container import Container
 
 SMALL_PACK = [

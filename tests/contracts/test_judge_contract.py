@@ -6,10 +6,10 @@ import pytest
 
 from tests.factories import make_case
 from tests.fakes import InMemoryCache, ScriptedTarget
-from trellis_evals.adapters.judges.openai_judge import OpenAIJudge
-from trellis_evals.application.caching_judge import CachingJudge
-from trellis_evals.domain.models import GradeResult, JudgeIdentity, JudgeRequest
-from trellis_evals.domain.ports import Judge
+from trellis_core.domain.results import GradeResult, JudgeIdentity, JudgeRequest
+from trellis_core.engine.caching_judge import CachingJudge
+from trellis_core.judges.openai_judge import OpenAIJudge
+from trellis_core.ports.evaluation import Judge
 
 GOOD = '{"passed": false, "score": 0.1, "reason": "Unsupported claim."}'
 

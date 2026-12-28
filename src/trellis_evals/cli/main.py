@@ -3,63 +3,53 @@
 from __future__ import annotations
 
 import asyncio
-import logging
 import os
-from collections.abc import Callable, Coroutine
+from collections.abc import Coroutine
 from dataclasses import replace
-from functools import wraps
 from pathlib import Path
 from typing import Annotated, Any, TypeVar
 
 import typer
-from rich.table import Table
 
-from trellis_core.errors import RunAbort
-from trellis_core.llm_guard import (
+from trellis_core.cli.common import (
+    ENV_FILE,
+    EXIT_ERROR,
+    EXIT_FAILURE,
+    console,
+    err_console,
+    handle_errors,
+    print_free_evidence,
+    usage_table,
+)
+from trellis_core.config.logs import configure_logging
+from trellis_core.config.settings import AppConfig, apply_models_file, load_config
+from trellis_core.domain.errors import RunAbort
+from trellis_core.engine.compare_runs import CompareRuns, RunLocation
+from trellis_core.engine.run_evaluation import RunRequest
+from trellis_core.guard.llm_guard import (
     Budget,
     GuardedTransport,
     UsageLedger,
     append_run_log,
+    check_env_file,
     load_models_file,
+    provider_keys,
     verify_free,
 )
-from trellis_core.llm_models import LLMRole, ModelsFile
-from trellis_evals.adapters.storage.jsonl_result_store import JsonlResultStore
-from trellis_evals.application.compare_runs import CompareRuns, RunLocation
-from trellis_evals.application.run_evaluation import RunRequest
+from trellis_core.guard.llm_models import LLMRole, ModelsFile
+from trellis_core.storage.jsonl_result_store import JsonlResultStore
 from trellis_evals.cli.console import (
     RichProgress,
     agreement_table,
     comparison_table,
-    console,
-    err_console,
     summary_table,
 )
-from trellis_evals.config import AppConfig, apply_models_file, load_config
 from trellis_evals.container import Container
-from trellis_evals.domain.errors import TrellisError
 
 app = typer.Typer(help="Trellis Evals: test AI systems used in Indian BFSI.", no_args_is_help=True)
 
-EXIT_FAILURE = 1  # regression found / pack invalid
-EXIT_ERROR = 2  # bad config, missing files, etc.
-
 ConfigOpt = Annotated[Path | None, typer.Option("--config", "-c", help="Path to config.yaml.")]
 T = TypeVar("T")
-
-
-def handle_errors(func: Callable[..., T]) -> Callable[..., T]:
-    """Turn TrellisErrors into a red message and exit code 2 instead of a traceback."""
-
-    @wraps(func)
-    def wrapper(*args: Any, **kwargs: Any) -> T:
-        try:
-            return func(*args, **kwargs)
-        except TrellisError as exc:
-            err_console.print(f"[bold red]Error:[/] {exc}")
-            raise typer.Exit(EXIT_ERROR) from exc
-
-    return wrapper
 
 
 def run_async(coro: Coroutine[Any, Any, T]) -> T:
@@ -93,12 +83,13 @@ def build_run_request(
 
 
 @app.callback()
-def main(verbose: Annotated[bool, typer.Option("--verbose", "-v")] = False) -> None:
-    """Configure logging for every command."""
-    logging.basicConfig(
-        level=logging.INFO if verbose else logging.WARNING,
-        format="%(levelname)s %(name)s: %(message)s",
-    )
+def main(
+    verbose: Annotated[bool, typer.Option("--verbose", "-v")] = False,
+    log_json: Annotated[bool, typer.Option("--log-json", help="Logs as JSON lines.")] = False,
+) -> None:
+    """Run packs, compare runs, calibrate judges and import public benchmarks."""
+    if verbose or log_json:  # otherwise keep what the top-level `trellis` command set
+        configure_logging(os.environ, verbose, log_json)
 
 
 @app.command()
@@ -126,6 +117,7 @@ def _guard(
     config: AppConfig, models: ModelsFile, targets: list[str], run_label: str
 ) -> tuple[Budget, dict[tuple[str, str], str]]:
     """Check targets are ranked models, verify every chosen model is free, build the budget."""
+    check_env_file(ENV_FILE)
     ranked = {m.name for m in models.by_role(LLMRole.RANKED)}
     unknown = [t for t in targets if t not in ranked]
     if unknown:
@@ -134,33 +126,9 @@ def _guard(
         )
     chosen = [models.get(t) for t in targets] + models.by_role(LLMRole.JUDGE)
     verified = run_async(verify_free(models, chosen, os.environ))
-    for (provider, model), evidence in verified.items():
-        console.print(f"free: {provider}/{model}: {evidence}", markup=False, emoji=False)
+    print_free_evidence(verified)
     budget = Budget(models, UsageLedger(USAGE_DIR / "requests.jsonl"), run_label)
     return budget, verified
-
-
-def _usage_rows(budget: Budget, planned: dict[str, int] | None, title: str) -> Table:
-    table = Table(title=title)
-    for column in (
-        "provider",
-        "model",
-        "planned" if planned is not None else "requests",
-        "used 24h",
-        "left",
-    ):
-        table.add_column(column)
-    for llm in budget.models.models:
-        count = (
-            (planned or {}).get(llm.name)
-            if planned is not None
-            else budget.this_run[(llm.provider, llm.model)]
-        )
-        if not count:
-            continue
-        left = budget.remaining(llm)
-        table.add_row(llm.provider, llm.model, str(count), str(left.used_24h), str(left.left))
-    return table
 
 
 @app.command()
@@ -205,7 +173,7 @@ def run(
             names = store.load_manifest(request.run_id or "").targets
         label = f"run-{request.run_id or 'new'}"
         budget, verified = _guard(app_config, models_file, names, label)
-        transport = GuardedTransport(budget, verified)
+        transport = GuardedTransport(budget, verified, keys=provider_keys(models_file, os.environ))
     elif dry_run:
         raise typer.BadParameter("--dry-run needs --models (the free-tier caps live there)")
 
@@ -219,7 +187,7 @@ def run(
                     judge_name = budget.models.by_role(LLMRole.JUDGE)[0].name
                     planned[judge_name] = sum(j for _, j in plan.values())
                 assert budget is not None
-                console.print(_usage_rows(budget, planned, "Dry run: requests this run would make"))
+                console.print(usage_table(budget, planned, "Dry run: requests this run would make"))
                 console.print(
                     "Planned = first attempts (each retry counts against the cap too; judge "
                     "cache hits reduce it). The run stops cleanly at 'left' and resumes."
@@ -234,14 +202,14 @@ def run(
                 where = Path(base_dir or app_config.run.output_dir) / (exc.run_id or "?")
                 err_console.print(f"[bold yellow]Stopped:[/] {exc}")
                 err_console.print(
-                    f"Resume later with: trellis run --resume --run-dir {where} "
+                    f"Resume later with: trellis evals run --resume --run-dir {where} "
                     + (f"--models {models}" if models else "")
                 )
                 raise typer.Exit(EXIT_ERROR) from exc
             finally:
                 if budget is not None:
                     append_run_log(USAGE_DIR / "runs.jsonl", budget)
-                    console.print(_usage_rows(budget, None, "Usage this run"))
+                    console.print(usage_table(budget, None, "Usage this run"))
             container.generate_report(base_dir).execute(outcome.manifest.run_id)
             out = container.result_store(base_dir).run_dir(outcome.manifest.run_id)
         console.print(summary_table(outcome.summary))

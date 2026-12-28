@@ -7,9 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from trellis_evals.adapters.storage.jsonl_pack_repository import JsonlPackRepository
+from trellis_core.domain.results import TestCase
+from trellis_core.storage.jsonl_pack_repository import JsonlPackRepository
 from trellis_evals.container import Container
-from trellis_evals.domain.models import TestCase
 
 PACK = Path(__file__).parents[2] / "packs" / "general_v1.jsonl"
 

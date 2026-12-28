@@ -1,6 +1,6 @@
 import pytest
 
-from trellis_evals.domain.agreement import agreement_stats, cohens_kappa
+from trellis_core.stats.agreement import agreement_stats, cohens_kappa
 
 
 def test_perfect_agreement() -> None:

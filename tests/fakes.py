@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from trellis_evals.domain.models import GradeResult, TargetRequest, TargetResponse
+from trellis_core.domain.results import GradeResult, TargetRequest, TargetResponse
 
 
 class InMemoryCache:

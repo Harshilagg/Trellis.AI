@@ -2,15 +2,15 @@ import pytest
 
 from tests.factories import make_case
 from tests.fakes import InMemoryCache, ScriptedTarget
-from trellis_evals.adapters.judges.openai_judge import (
+from trellis_core.domain.errors import JudgeError
+from trellis_core.domain.results import JudgeRequest
+from trellis_core.engine.caching_judge import CachingJudge
+from trellis_core.judges.openai_judge import (
     PROMPT_VERSION,
     OpenAIJudge,
     load_prompt,
     parse_verdict,
 )
-from trellis_evals.application.caching_judge import CachingJudge
-from trellis_evals.domain.errors import JudgeError
-from trellis_evals.domain.models import JudgeRequest
 
 GOOD = '{"passed": true, "score": 0.9, "reason": "Grounded in context."}'
 REQUEST = JudgeRequest(case=make_case(context=["UPI limit ₹1 lakh"]), answer="₹1 lakh", rubric="r")

@@ -2,10 +2,10 @@
 
 import re
 
-from trellis_evals.adapters.importers import bfcl, ifeval, prompt_injections, squad_v2, tau_bench
-from trellis_evals.adapters.importers import xstest as xs
-from trellis_evals.adapters.importers._common import REFUSAL_PATTERN
-from trellis_evals.domain.enums import Category
+from trellis_core.domain.enums import Category
+from trellis_evals.importers import bfcl, ifeval, prompt_injections, squad_v2, tau_bench
+from trellis_evals.importers import xstest as xs
+from trellis_evals.importers._common import REFUSAL_PATTERN
 
 
 def types(case) -> list[str]:  # type: ignore[no-untyped-def]

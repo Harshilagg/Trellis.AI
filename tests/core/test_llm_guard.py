@@ -12,15 +12,17 @@ import httpx
 import pytest
 from pydantic import ValidationError
 
-from trellis_core.errors import DailyCapReached, PaidTierError, UnapprovedModelError
-from trellis_core.llm_guard import (
+from trellis_core.domain.errors import DailyCapReached, PaidTierError, UnapprovedModelError
+from trellis_core.guard.llm_guard import (
     Budget,
     FreeCheckError,
     GuardedTransport,
     UsageLedger,
+    check_env_file,
+    provider_keys,
     verify_free,
 )
-from trellis_core.llm_models import ModelsFile
+from trellis_core.guard.llm_models import ModelsFile
 
 PROVIDERS: dict[str, Any] = {
     "groq": {
@@ -103,7 +105,13 @@ def guarded(tmp_path: Path, handler: Any) -> tuple[httpx.AsyncClient, Budget, li
 
     budget = Budget(models_file(), UsageLedger(tmp_path / "l.jsonl"), "test")
     verified = {("groq", "a"): "ok", ("or", "b:free"): "ok", ("or", "c:free"): "ok"}
-    transport = GuardedTransport(budget, verified, inner=lambda: httpx.MockTransport(record))
+
+    async def no_wait(seconds: float) -> None:
+        """Pacing is computed but not slept, so tests stay fast."""
+
+    transport = GuardedTransport(
+        budget, verified, inner=lambda: httpx.MockTransport(record), sleep=no_wait
+    )
     return httpx.AsyncClient(transport=transport), budget, sent
 
 
@@ -211,3 +219,97 @@ def test_repeated_429s_stop_the_model(tmp_path: Path) -> None:
     with pytest.raises(DailyCapReached, match="in a row"):
         post(client, "https://or.test/v1", "b:free")
     assert len(sent) == 3
+
+
+# ---------------------------------------------------------------- two keys, two budgets
+
+
+def two_keys(tmp_path: Path) -> tuple[Any, Budget, list[str]]:
+    file = ModelsFile.model_validate(
+        {
+            "providers": {**PROVIDERS, "groq_2": {**PROVIDERS["groq"], "api_key_env": "G2"}},
+            "models": [
+                m("one", "groq", "a", ["ranked"], "Acme"),
+                m("two", "groq_2", "a", ["agent"], "Acme"),
+            ],
+        }
+    )
+    budget = Budget(file, UsageLedger(tmp_path / "l.jsonl"), "test")
+    sent: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(request.headers.get("authorization", ""))
+        return httpx.Response(200, json={})
+
+    transport = GuardedTransport(
+        budget,
+        {("groq", "a"): "ok", ("groq_2", "a"): "ok"},
+        inner=lambda: httpx.MockTransport(handler),
+        keys=provider_keys(file, {"G": "key-one", "G2": "key-two"}),
+    )
+
+    def send(key: str | None) -> None:
+        async def go() -> None:
+            headers = {"Authorization": f"Bearer {key}"} if key else {}
+            async with httpx.AsyncClient(transport=transport) as client:
+                url = "https://groq.test/v1/chat/completions"
+                await client.post(url, json={"model": "a"}, headers=headers)
+
+        asyncio.run(go())
+
+    return send, budget, sent
+
+
+def test_each_key_has_its_own_budget_and_never_borrows(tmp_path: Path) -> None:
+    send, budget, sent = two_keys(tmp_path)
+    one, two = budget.models.get("one"), budget.models.get("two")
+    send("key-one")
+    send("key-one")
+    assert (budget.remaining(one).left, budget.remaining(two).left) == (0, 2)
+    with pytest.raises(DailyCapReached, match="one"):
+        send("key-one")
+    assert sent == ["Bearer key-one"] * 2  # stopped; did not move to key two
+    send("key-two")
+    assert (budget.remaining(one).left, budget.remaining(two).left) == (0, 1)
+    assert "key-one" not in (tmp_path / "l.jsonl").read_text()
+
+
+def test_request_without_a_known_key_is_refused(tmp_path: Path) -> None:
+    send, _, sent = two_keys(tmp_path)
+    for key in (None, "someone-elses-key"):
+        with pytest.raises(UnapprovedModelError, match="configured key") as error:
+            send(key)
+        assert "someone-elses-key" not in str(error.value)
+    assert sent == []
+
+
+def test_same_key_twice_is_refused() -> None:
+    file = ModelsFile.model_validate(
+        {
+            "providers": {**PROVIDERS, "groq_2": {**PROVIDERS["groq"], "api_key_env": "G2"}},
+            "models": [],
+        }
+    )
+    with pytest.raises(FreeCheckError, match="same key") as error:
+        provider_keys(file, {"G": "secret-value", "G2": "secret-value"})
+    assert "secret-value" not in str(error.value)
+
+
+def test_env_file_with_a_repeated_name_is_refused(tmp_path: Path) -> None:
+    env = tmp_path / ".env"
+    env.write_text("# A=1\nA=secret-1\nB=2\n")
+    check_env_file(env)
+    check_env_file(tmp_path / "missing")
+    env.write_text("A=secret-1\nB=2\nexport A=secret-2\n")
+    with pytest.raises(FreeCheckError, match="sets A more than once") as error:
+        check_env_file(env)
+    assert "secret" not in str(error.value)
+
+
+def test_a_cross_check_model_cannot_be_ranked_through_another_key() -> None:
+    cross = [m(f"c{i}", "groq", f"c{i}", ["cross_check"]) for i in range(3)]
+    providers = {**PROVIDERS, "groq_2": {**PROVIDERS["groq"], "api_key_env": "G2"}}
+    judge = m("cj", "groq", "cj", ["cross_check_judge"])
+    sneaky = m("x", "groq_2", "c0", ["ranked"])
+    with pytest.raises(ValidationError, match="must not be cross_check"):
+        ModelsFile.model_validate({"providers": providers, "models": [*cross, judge, sneaky]})

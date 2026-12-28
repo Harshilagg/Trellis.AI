@@ -36,3 +36,14 @@ judge:                        # optional; without it llm_judge graders are skipp
 
 prices:                       # USD per 1M tokens, keyed by target name (for cost per 1k requests)
   gpt-4o-mini: {input_per_1m: 0.15, output_per_1m: 0.60}
+
+# Environment variables Trellis reads. Put values in .env (git-ignored), never in this file.
+# Each name may appear only once in .env.
+#
+# GROQ_API_KEY=                    # cross-check
+# GROQ_API_KEY_2=                  # demo agents and security tests; separate budget
+# GEMINI_API_KEY=
+# OPENROUTER_API_KEY=
+# HF_TOKEN=
+# TRELLIS_FIRESTORE_CREDENTIALS=   # path to the service-account JSON; must be OUTSIDE the repo
+# TRELLIS_HOME=                    # default ~/.trellis (cache, backups, restricted cases)

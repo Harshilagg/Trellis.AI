@@ -2,43 +2,28 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from datetime import UTC, datetime
-from functools import wraps
 from pathlib import Path
-from typing import Annotated, Any, TypeVar
+from typing import Annotated
 
 import typer
-from rich.console import Console
 from rich.table import Table
 
-from trellis_core.errors import TrellisError
-from trellis_core.llm_guard import Budget, append_run_log
-from trellis_data.adapters.jsonl_store import write_jsonl
-from trellis_data.application.build_packs import describe
+from trellis_core.cli.common import (
+    ENV_FILE,
+    console,
+    handle_errors,
+    print_free_evidence,
+    usage_table,
+)
+from trellis_core.guard.llm_guard import append_run_log, check_env_file
 from trellis_data.container import DataContainer, DataPaths, JudgingGraderFactory
-from trellis_data.domain.crosscheck import CrossCheckSummary, Flag
-from trellis_data.domain.ports import CaseGrader
+from trellis_data.packs.build_packs import describe
+from trellis_data.ports import CaseGrader
+from trellis_data.quality.crosscheck import CrossCheckSummary, Flag
+from trellis_data.storage.jsonl_store import write_jsonl
 
 app = typer.Typer(help="Build verified eval packs from source documents.", no_args_is_help=True)
-console = Console()
-err_console = Console(stderr=True)
-EXIT_ERROR = 2
-T = TypeVar("T")
-
-
-def handle_errors(func: Callable[..., T]) -> Callable[..., T]:
-    """Report TrellisErrors as a red message with exit code 2 instead of a traceback."""
-
-    @wraps(func)
-    def wrapper(*args: Any, **kwargs: Any) -> T:
-        try:
-            return func(*args, **kwargs)
-        except TrellisError as exc:
-            err_console.print(f"[bold red]Error:[/] {exc}")
-            raise typer.Exit(EXIT_ERROR) from exc
-
-    return wrapper
 
 
 DomainOpt = Annotated[str, typer.Option("--domain", "-d", help="Domain under config/domains/.")]
@@ -139,7 +124,10 @@ def draft(domain: DomainOpt = "bfsi", root: RootOpt = Path(".")) -> None:
 def draft_check(domain: DomainOpt = "bfsi", root: RootOpt = Path(".")) -> None:
     """Re-collect drafts with the active drafter, then check structure and grader mix."""
     container = _container(root)
-    container.draft().execute(domain)
+    if container.draft().has_reviewed(domain):
+        console.print("Cases have review decisions: checking them without re-drafting.")
+    else:
+        container.draft().execute(domain)
     report = container.check().execute(domain)
     share = report.judge_cases / report.cases if report.cases else 0.0
     console.print(f"{report.cases} drafts; {report.judge_cases} use llm_judge ({share:.0%})")
@@ -209,23 +197,6 @@ def models(root: RootOpt = Path(".")) -> None:
     console.print(table)
 
 
-def _usage_table(budget: Budget, planned: dict[str, int] | None, title: str) -> Table:
-    table = Table(
-        "provider", "model", "planned" if planned else "requests", "used 24h", "left", title=title
-    )
-    for llm in budget.models.models:
-        if planned is not None and llm.name not in planned:
-            continue
-        left = budget.remaining(llm)
-        count = (
-            planned[llm.name] if planned is not None else budget.this_run[(llm.provider, llm.model)]
-        )
-        if planned is None and not count:
-            continue
-        table.add_row(llm.provider, llm.model, str(count), str(left.used_24h), str(left.left))
-    return table
-
-
 @app.command("cross-check")
 @handle_errors
 def cross_check(
@@ -242,19 +213,19 @@ def cross_check(
 
     Resumable: re-run the same command after a daily cap or a kill to continue.
     """
+    check_env_file(ENV_FILE)
     container = _container(root)
     run = f"cross-check-{datetime.now(UTC):%Y%m%d-%H%M%S}"
     budget = container.budget(run)
     cross, judge = container.cross_check_models()
     verified = container.verify_free([*cross, judge])
-    for (provider, model), evidence in verified.items():
-        console.print(f"free: {provider}/{model}: {evidence}", markup=False, emoji=False)
+    print_free_evidence(verified)
     use_case = container.cross_check(
         lambda line: console.print(line, markup=False), budget, verified
     )
     if dry_run:
         planned = use_case.plan(domain, limit)
-        console.print(_usage_table(budget, planned, "Dry run: requests this run would make"))
+        console.print(usage_table(budget, planned, "Dry run: requests this run would make"))
         console.print(
             "Planned = first attempts (retries count too). The run stops cleanly at 'left'."
         )
@@ -263,7 +234,7 @@ def cross_check(
         summary = use_case.execute(domain, limit)
     finally:
         append_run_log(container.paths.usage / "runs.jsonl", budget)
-        console.print(_usage_table(budget, None, f"Usage this run ({run})"))
+        console.print(usage_table(budget, None, f"Usage this run ({run})"))
     complete = summary.complete
     console.print(
         f"{len(complete)}/{len(summary.outcomes)} cases fully cross-checked; "
@@ -294,6 +265,33 @@ def _print_cross_check_tables(summary: CrossCheckSummary) -> None:
         rates.add_row(topic, *cells)
     console.print(flags)
     console.print(rates)
+
+
+@app.command("review-import")
+@handle_errors
+def review_import(
+    domain: DomainOpt = "bfsi",
+    root: RootOpt = Path("."),
+    yes: Annotated[
+        bool, typer.Option("--yes", help="Save the changes (default: only show).")
+    ] = False,
+) -> None:
+    """Apply the accept / edit / reject decisions in data/review/review.csv."""
+    result = _container(root).import_review().execute(domain, apply=yes)
+    table = Table("decision", "cases", title="Review decisions")
+    table.add_row("accept", str(len(result.accepted)))
+    table.add_row("edit", str(len(result.edited)))
+    table.add_row("reject", str(len(result.rejected)))
+    table.add_row("no decision yet", str(result.undecided))
+    console.print(table)
+    for case_id, fields in result.edited.items():
+        console.print(f"  edited {case_id}: {', '.join(fields)}", markup=False)
+    for case_id, note in result.needs_manual_edit.items():
+        console.print(f"  needs a manual change {case_id}: {note or '(no note)'}", markup=False)
+    if not yes:
+        console.print("Dry run: nothing saved. Add --yes to apply.")
+    elif result.total:
+        console.print(f"Saved {result.total} cases. Run `trellis data verify` next.")
 
 
 @app.command("build-pack")

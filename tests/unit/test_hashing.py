@@ -1,6 +1,6 @@
 from tests.factories import make_case
-from trellis_evals.domain.hashing import judge_cache_key
-from trellis_evals.domain.models import JudgeIdentity, JudgeRequest
+from trellis_core.domain.hashing import judge_cache_key
+from trellis_core.domain.results import JudgeIdentity, JudgeRequest
 
 ID = JudgeIdentity(model="m", prompt_version="v1")
 

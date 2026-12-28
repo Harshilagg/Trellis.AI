@@ -26,3 +26,10 @@ data/interim/*/verification.json
 data/interim/*/verification.md
 data/interim/public/
 data/review/
+
+# Credentials must live outside the repo (~/.trellis/secrets); these are a second line of defence
+*firebase-adminsdk*.json
+*service-account*.json
+*service_account*.json
+service.json
+.env.*

@@ -4,13 +4,13 @@ from pathlib import Path
 import pytest
 
 from tests.factories import make_case, make_result
-from trellis_evals.adapters.storage.csv_label_reader import CsvLabelSource
-from trellis_evals.adapters.storage.jsonl_pack_repository import JsonlPackRepository
-from trellis_evals.adapters.storage.jsonl_result_store import RESULTS_FILE, JsonlResultStore
-from trellis_evals.adapters.storage.sqlite_cache import SqliteCache
-from trellis_evals.domain.errors import ConfigError, PackValidationError, RunNotFoundError
-from trellis_evals.domain.models import GradeResult, TestPack
-from trellis_evals.domain.reports import RunManifest
+from trellis_core.domain.errors import ConfigError, PackValidationError, RunNotFoundError
+from trellis_core.domain.reports import RunManifest
+from trellis_core.domain.results import GradeResult, TestPack
+from trellis_core.storage.csv_label_reader import CsvLabelSource
+from trellis_core.storage.jsonl_pack_repository import JsonlPackRepository
+from trellis_core.storage.jsonl_result_store import RESULTS_FILE, JsonlResultStore
+from trellis_core.storage.sqlite_cache import SqliteCache
 
 
 def test_pack_roundtrip_keeps_unicode(tmp_path: Path) -> None:

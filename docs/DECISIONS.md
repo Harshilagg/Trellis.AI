@@ -4,7 +4,7 @@ Short record of choices made while building Trellis Evals, and why.
 
 1. **Grader types are strings, not an Enum.** An Enum would need editing for every new
    grader (violates Open/Closed). The single source of truth for a grader's name is its
-   line in `adapters/graders/__init__.py::BUILTIN_GRADERS`.
+   line in `trellis_core/graders/__init__.py::BUILTIN_GRADERS`.
 2. **No decorator-based registration.** Decorators need a module-level global registry;
    the brief forbids globals. `container.py` loads explicit lists into `Registry` instances.
 3. **Errors count as failures in pass rates.** A system that times out has failed its user.
@@ -56,3 +56,15 @@ Short record of choices made while building Trellis Evals, and why.
 22. **Exit codes:** 0 ok; 1 regression found or pack invalid; 2 config/usage error.
 23. **`compare` flags a regression** if the overall pass rate *or any category's* pass rate
     drops by more than `--max-drop`. Category drops matter for safety, e.g. PII leakage.
+24. **One repo, one install, separate packages.** Products import only `trellis_core`, enforced by
+    `tests/unit/test_architecture.py`, so any product can move to its own repo later.
+25. **Trellis Data is grouped by feature** (`sources`, `drafting`, `quality`, `packs`), not by
+    layer. I/O stays in `adapters/`, `storage/`, `config/`, `cli.py` and `container.py`.
+26. **Old import paths and command names work for one release** (0.2), through
+    `trellis_core/_compat.py` and `trellis_cli/main.py`. Remove both in 0.3.
+27. **Two API keys for one service are two providers with two budgets.** A request is charged to
+    the key it actually carries; runs never move to the other key.
+28. **Hashes that decide whether stored answers are reused have golden tests**
+    (`tests/core/test_golden_hashes.py`). A changed hash would silently discard days of free quota.
+29. **Review import is all-or-nothing** and shows its changes unless given `--yes`. Quotes and
+    graders can't be edited from the spreadsheet; they are changed by hand and re-verified.

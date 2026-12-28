@@ -8,8 +8,8 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from trellis_core.errors import DatasetImportError
-from trellis_core.models import GraderSpec, TestCase
+from trellis_core.domain.cases import GraderSpec, TestCase
+from trellis_core.domain.errors import DatasetImportError
 
 Row = dict[str, Any]
 RowLoader = Callable[[], Sequence[Row]]

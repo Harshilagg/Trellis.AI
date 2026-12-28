@@ -2,8 +2,8 @@ import pytest
 from pydantic import ValidationError
 
 from tests.factories import make_case, make_result
-from trellis_evals.domain.enums import Role, Verdict
-from trellis_evals.domain.models import GradeResult, Message, TestPack
+from trellis_core.domain.enums import Role, Verdict
+from trellis_core.domain.results import GradeResult, Message, TestPack
 
 
 def test_messages_prepend_system_prompt() -> None:

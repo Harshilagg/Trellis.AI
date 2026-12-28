@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 from trellis_cli.grading import EvalsCaseGrader
+from trellis_core.domain.errors import TargetError
+from trellis_core.domain.results import TargetRequest, TargetResponse
+from trellis_core.graders import BUILTIN_GRADERS, LLM_JUDGE
+from trellis_core.graders.llm_judge import llm_judge_factory
+from trellis_core.judges.openai_judge import OpenAIJudge
 from trellis_data.domain.errors import ModelCallError
-from trellis_data.domain.ports import CaseGrader, ChatModel
-from trellis_evals.adapters.graders import BUILTIN_GRADERS, LLM_JUDGE
-from trellis_evals.adapters.graders.llm_judge import llm_judge_factory
-from trellis_evals.adapters.judges.openai_judge import OpenAIJudge
-from trellis_evals.domain.errors import TargetError
-from trellis_evals.domain.models import TargetRequest, TargetResponse
+from trellis_data.ports import CaseGrader, ChatModel
 
 
 class ChatModelTarget:

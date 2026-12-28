@@ -2,17 +2,16 @@
 
 from __future__ import annotations
 
-from rich.console import Console
 from rich.progress import BarColumn, MofNCompleteColumn, Progress, TextColumn, TimeElapsedColumn
 from rich.table import Table
 
-from trellis_evals.adapters.reporting._view import ci as _ci
-from trellis_evals.adapters.reporting._view import ms, pct, usd
-from trellis_evals.domain.enums import Verdict
-from trellis_evals.domain.models import CaseResult
-from trellis_evals.domain.reports import AgreementStats, ComparisonResult, RunSummary
+from trellis_core.cli.common import console
+from trellis_core.domain.enums import Verdict
+from trellis_core.domain.reports import AgreementStats, ComparisonResult, RunSummary
+from trellis_core.domain.results import CaseResult
+from trellis_core.reporting._view import ci as _ci
+from trellis_core.reporting._view import ms, pct, usd
 
-console = Console()
 SUMMARY_COLUMNS = (
     "Pass rate",
     "95% CI",
@@ -25,7 +24,6 @@ SUMMARY_COLUMNS = (
     "$/1k req",
     "Consistency",
 )
-err_console = Console(stderr=True)
 
 
 class RichProgress:

@@ -1,6 +1,6 @@
 # Every model Trellis may call, by role. FREE TIERS ONLY.
 #
-# Enforced by trellis_core/llm_guard.py on every chat request (cross-check, ranking, judges):
+# Enforced by trellis_core/guard/llm_guard.py on every chat request (cross-check, ranking, judges):
 #   - only models listed here, and only after `verify_free` passed for this run
 #     (listed by the provider's GET /models; OpenRouter: every pricing field must be 0);
 #   - per-model / per-provider daily caps over a rolling 24 h window, set BELOW the free
@@ -20,6 +20,16 @@ providers:
     min_interval_s: 2.5
     # Groq's ordinary per-minute 429s carry an "upgrade / billing" upsell link, so only
     # HTTP 402 counts as a paid-tier stop here.
+    stop_on_billing_mention: false
+
+  # Second Groq key: its own budget, caps and usage rows. Runs never move from one key to the
+  # other. Used for demo agents and security tests, so they don't compete with the cross-check.
+  groq_2:
+    base_url: https://api.groq.com/openai/v1
+    api_key_env: GROQ_API_KEY_2
+    free_check: listed
+    daily_cap_per_model: 95
+    min_interval_s: 2.5
     stop_on_billing_mention: false
 
   gemini:
@@ -59,7 +69,12 @@ models:
      roles: [cross_check_judge, ranked],
      params: {temperature: 0, max_completion_tokens: 4096, reasoning_effort: low}}
 
-  # ---- ranking (trellis run): PROPOSED, awaiting approval ----------------------------------
+  # ---- demo agents and security tests (second Groq key) ----------------------------------
+  - {name: agent-gpt-oss-120b, maker: OpenAI, provider: groq_2, model: openai/gpt-oss-120b,
+     roles: [agent],
+     params: {temperature: 0, max_completion_tokens: 2048, reasoning_effort: low}}
+
+  # ---- ranking (trellis evals run --models): approved, 4-6 per run -------------------------
   # Ranked models are never the three cross-check models. Each maker appears once.
   # Same output limit for every ranked model (4096): at 1500, long answers were cut off.
   - {name: nemotron-3-ultra, maker: NVIDIA, provider: openrouter,

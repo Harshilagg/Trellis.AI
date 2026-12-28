@@ -1,9 +1,9 @@
 from datetime import UTC, datetime
 
 from tests.factories import make_result
-from trellis_evals.domain.comparison import compare_runs
-from trellis_evals.domain.reports import RunManifest
-from trellis_evals.domain.scoring import summarize_run
+from trellis_core.domain.reports import RunManifest
+from trellis_core.stats.comparison import compare_runs
+from trellis_core.stats.scoring import summarize_run
 
 
 def _summary(run_id: str, results):  # type: ignore[no-untyped-def]

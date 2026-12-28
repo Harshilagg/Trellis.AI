@@ -9,7 +9,7 @@ from typing import Any
 
 from pydantic import Field, field_validator, model_validator
 
-from trellis_core.models import Frozen, GraderSpec
+from trellis_core.domain.cases import Frozen, GraderSpec
 
 LLM_JUDGE = "llm_judge"
 
@@ -185,6 +185,15 @@ class SourceRef(Frozen):
         return " ".join(self.passages)
 
 
+class ReviewStatus(StrEnum):
+    """Where a case stands in human review."""
+
+    UNREVIEWED = "unreviewed"
+    ACCEPTED = "accepted"
+    EDITED = "edited"
+    REJECTED = "rejected"
+
+
 class DraftCase(Frozen):
     """A drafted, source-grounded case before verification and pack building."""
 
@@ -209,6 +218,8 @@ class DraftCase(Frozen):
     good_answers: list[str] = Field(default_factory=list, max_length=MAX_GOOD_ANSWERS)
     # False keeps the case out of public sample packs (e.g. it cites a confidential source).
     public_sample_eligible: bool = True
+    review_status: ReviewStatus = ReviewStatus.UNREVIEWED
+    review_note: str = ""
 
     @model_validator(mode="after")
     def _quote_length(self) -> DraftCase:

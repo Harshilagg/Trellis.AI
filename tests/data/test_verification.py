@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from trellis_core.models import GraderSpec, TestCase
+from trellis_core.domain.cases import GraderSpec, TestCase
 from trellis_data.domain.models import (
     Applicability,
     DocumentSpec,
@@ -18,7 +18,7 @@ from trellis_data.domain.models import (
     TopicWeights,
 )
 from trellis_data.domain.text import looks_clean, sentence_count
-from trellis_data.domain.verification import (
+from trellis_data.quality.verification import (
     Severity,
     check_duplicates,
     check_mix,
@@ -270,7 +270,7 @@ def test_confidential_source_must_be_kept_out_of_public_samples() -> None:
 
 
 def test_literal_grader_values_must_not_look_like_regex() -> None:
-    from trellis_data.domain.verification import check_structure, regex_like
+    from trellis_data.quality.verification import check_structure, regex_like
 
     assert regex_like("insurer (must|has to) pay")
     assert regex_like(r"\b45 days") and regex_like("[0-9]") and regex_like("pay.*now")

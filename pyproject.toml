@@ -1,7 +1,7 @@
 [project]
 name = "trellis-evals"
-version = "0.1.0"
-description = "Evaluation platform for AI systems (models, RAG apps, agents) used in Indian BFSI."
+version = "0.2.0"
+description = "Evaluation data, evals and security testing for AI systems (models, RAG apps, agents)."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
@@ -29,6 +29,7 @@ dev = [
     "mypy>=1.10",
     "types-PyYAML>=6.0",
     "types-jsonschema>=4.22",
+    "pre-commit>=3.7",
 ]
 
 [build-system]
@@ -59,12 +60,7 @@ ignore = ["RUF001", "RUF002", "RUF003"]
 python_version = "3.11"
 strict = true
 mypy_path = "src"
-files = [
-    "src/trellis_core",
-    "src/trellis_evals/domain",
-    "src/trellis_evals/application",
-    "src/trellis_data",
-]
+files = ["src"]
 plugins = ["pydantic.mypy"]
 
 [tool.ruff.format]

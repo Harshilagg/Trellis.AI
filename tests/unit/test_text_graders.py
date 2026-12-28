@@ -1,7 +1,9 @@
 import pytest
 
 from tests.factories import make_case
-from trellis_evals.adapters.graders.text import (
+from trellis_core.domain.errors import PackValidationError
+from trellis_core.domain.results import GraderSpec
+from trellis_core.graders.text import (
     ContainsAllGrader,
     ContainsAnyGrader,
     ExactGrader,
@@ -9,8 +11,6 @@ from trellis_evals.adapters.graders.text import (
     RegexAbsentGrader,
     RegexMatchGrader,
 )
-from trellis_evals.domain.errors import PackValidationError
-from trellis_evals.domain.models import GraderSpec
 
 CASE = make_case()
 

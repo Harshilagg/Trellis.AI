@@ -6,8 +6,8 @@ import re
 from collections.abc import Callable, Sequence
 from typing import Any
 
+from trellis_core.domain.cases import GraderSpec
 from trellis_core.importing import judge
-from trellis_core.models import GraderSpec
 
 Mapper = Callable[[dict[str, Any]], GraderSpec | None]
 

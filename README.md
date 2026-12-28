@@ -1,4 +1,18 @@
-# Trellis Evals
+# Trellis
+
+Trellis tests AI systems with verified data. One repo, separate products on a shared core:
+
+| Package | What it is | Command |
+|---|---|---|
+| `trellis_core` | shared engine: runner, graders, judges, targets, cost guard, reports | |
+| `trellis_data` | source documents and datasets to verified eval cases | `trellis data …` |
+| `trellis_evals` | leaderboard and comparison runs, judge calibration | `trellis evals …` |
+| `trellis_cli` | the `trellis` command | |
+
+The old command names (`trellis run`, `trellis report`…) work until 0.3 and print a deprecation
+note.
+
+## Trellis Evals
 
 Trellis Evals tests AI systems used in Indian banking, insurance and fintech. It works on
 raw models, RAG apps and agents. It sends a **test pack** to one or more **targets**,
@@ -9,7 +23,7 @@ Markdown and HTML reports, and compares runs to catch regressions in CI.
 
 ```bash
 uv sync                                   # or: pip install -e .
-uv run trellis run --pack packs/general_v1.jsonl --target mock
+uv run trellis evals run --pack packs/general_v1.jsonl --target mock
 open runs/*/report.html
 ```
 
@@ -18,7 +32,7 @@ open runs/*/report.html
 ```bash
 cp config.example.yaml config.yaml        # edit targets; secrets stay in env vars
 export OPENAI_API_KEY=sk-...
-uv run trellis run --pack packs/general_v1.jsonl --target gpt-4o-mini --target mock --repeats 3
+uv run trellis evals run --pack packs/general_v1.jsonl --target gpt-4o-mini --target mock --repeats 3
 ```
 
 If `config.yaml` has a `judge:` block, `llm_judge` graders run too; otherwise they are
@@ -29,13 +43,13 @@ reported as *skipped*. Pass `--no-judge` to skip them on purpose. Every case in
 
 | Command | What it does |
 |---|---|
-| `trellis validate <pack>` | Check schema, ids, grader types and params |
-| `trellis run --pack P --target T [--target T2] [--repeats N] [--no-judge]` | Run and write reports |
-| `trellis run --resume --run-dir runs/<id>` | Continue a crashed run (errored cases are retried) |
-| `trellis report <run_dir>` | Re-render `summary.json`, `report.md`, `report.html` |
-| `trellis compare <run_a> <run_b> --max-drop 0.02` | Exit 1 if any pass rate dropped by more than 2 points |
-| `trellis calibrate --run <run_dir> --labels labels.csv` | Judge-vs-human agreement and Cohen's kappa |
-| `trellis import <dataset> --n 25 --out packs/imported/` | Sample a public dataset into a pack |
+| `trellis evals validate <pack>` | Check schema, ids, grader types and params |
+| `trellis evals run --pack P --target T [--target T2] [--repeats N] [--no-judge]` | Run and write reports |
+| `trellis evals run --resume --run-dir runs/<id>` | Continue a crashed run (errored cases are retried) |
+| `trellis evals report <run_dir>` | Re-render `summary.json`, `report.md`, `report.html` |
+| `trellis evals compare <run_a> <run_b> --max-drop 0.02` | Exit 1 if any pass rate dropped by more than 2 points |
+| `trellis evals calibrate --run <run_dir> --labels labels.csv` | Judge-vs-human agreement and Cohen's kappa |
+| `trellis evals import <dataset> --n 25 --out packs/imported/` | Sample a public dataset into a pack |
 
 Importers (`xstest`, `ifeval`, `squad_v2`, `prompt_injections`, `bfcl`, `tau_bench`) need
 the optional extra: `uv sync --extra importers`.
@@ -66,8 +80,8 @@ fictional.
 ## CI
 
 ```yaml
-- run: uv run trellis run --pack packs/general_v1.jsonl --target candidate --run-dir runs/candidate
-- run: uv run trellis compare runs/baseline runs/candidate --max-drop 0.02
+- run: uv run trellis evals run --pack packs/general_v1.jsonl --target candidate --run-dir runs/candidate
+- run: uv run trellis evals compare runs/baseline runs/candidate --max-drop 0.02
 ```
 
 ## Development
@@ -75,11 +89,11 @@ fictional.
 ```bash
 uv run pytest            # unit, contract and integration tests (no network)
 uv run ruff check .
-uv run mypy              # strict, on domain/ and application/
+uv run mypy              # strict, on every package
 ```
 
-Docs: [Architecture](docs/ARCHITECTURE.md) · [Adding a grader](docs/ADDING_A_GRADER.md) ·
-[Adding a target](docs/ADDING_A_TARGET.md) · [Decisions](docs/DECISIONS.md)
+Docs: [Architecture](docs/architecture.md) · [Adding a grader](docs/ADDING_A_GRADER.md) ·
+[Adding a target](docs/ADDING_A_TARGET.md) · [Decisions](docs/DECISIONS.md) · [Contributing](CONTRIBUTING.md)
 
 ## Website
 

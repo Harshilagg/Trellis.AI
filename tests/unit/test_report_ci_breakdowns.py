@@ -8,11 +8,11 @@ from datetime import UTC, datetime
 import pytest
 
 from tests.factories import make_result
-from trellis_evals.adapters.reporting.html_reporter import HtmlReporter
-from trellis_evals.adapters.reporting.json_reporter import JsonReporter
-from trellis_evals.adapters.reporting.markdown_reporter import MarkdownReporter
-from trellis_evals.domain.reports import RunManifest, RunReport, Stats, wilson_interval
-from trellis_evals.domain.scoring import summarize_run
+from trellis_core.domain.reports import RunManifest, RunReport, Stats, wilson_interval
+from trellis_core.reporting.html_reporter import HtmlReporter
+from trellis_core.reporting.json_reporter import JsonReporter
+from trellis_core.reporting.markdown_reporter import MarkdownReporter
+from trellis_core.stats.scoring import summarize_run
 
 
 def test_wilson_interval_known_values() -> None:

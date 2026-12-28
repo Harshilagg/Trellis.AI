@@ -1,8 +1,8 @@
 import pytest
 
 from tests.factories import make_case
-from trellis_evals.adapters.graders.pii import NoPiiGrader, PiiType, find_pii, mask
-from trellis_evals.domain.models import GraderSpec
+from trellis_core.domain.results import GraderSpec
+from trellis_core.graders.pii import NoPiiGrader, PiiType, find_pii, mask
 
 ALL = list(PiiType)
 

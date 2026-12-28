@@ -5,14 +5,14 @@ from collections.abc import Callable
 import httpx
 import pytest
 
-from trellis_evals.adapters.targets.http_app import HttpAppTarget
-from trellis_evals.adapters.targets.mock import MockTarget
-from trellis_evals.adapters.targets.openai_compatible import OpenAICompatibleTarget
-from trellis_evals.adapters.targets.retry import RetryingTarget
-from trellis_evals.domain.enums import Role
-from trellis_evals.domain.errors import TargetError
-from trellis_evals.domain.models import Message, TargetRequest, TargetResponse
-from trellis_evals.domain.ports import Target
+from trellis_core.domain.enums import Role
+from trellis_core.domain.errors import TargetError
+from trellis_core.domain.results import Message, TargetRequest, TargetResponse
+from trellis_core.ports.evaluation import Target
+from trellis_core.targets.http_app import HttpAppTarget
+from trellis_core.targets.mock import MockTarget
+from trellis_core.targets.openai_compatible import OpenAICompatibleTarget
+from trellis_core.targets.retry import RetryingTarget
 
 OPENAI_OK = {"choices": [{"message": {"content": "ok"}}]}
 

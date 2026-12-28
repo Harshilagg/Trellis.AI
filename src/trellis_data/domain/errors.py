@@ -1,7 +1,7 @@
 """Errors raised by the data pipeline (all are TrellisErrors, so the CLI reports them)."""
 
-from trellis_core.errors import DailyCapReached as DailyCapReached
-from trellis_core.errors import TrellisError
+from trellis_core.domain.errors import DailyCapReached as DailyCapReached
+from trellis_core.domain.errors import TrellisError
 
 
 class DataError(TrellisError):
@@ -22,6 +22,10 @@ class ExtractionError(DataError):
 
 class DraftError(DataError):
     """Drafted cases could not be loaded or produced."""
+
+
+class ReviewError(TrellisError):
+    """The review sheet cannot be applied as it stands (nothing was changed)."""
 
 
 class ModelCallError(DataError):

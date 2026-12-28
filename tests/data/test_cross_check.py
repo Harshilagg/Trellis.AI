@@ -11,17 +11,17 @@ import pytest
 
 from tests.data.test_verification import case
 from trellis_cli.grading import EvalsCaseGrader
-from trellis_core.enums import Role
-from trellis_core.llm_models import LLM, LLMRole
-from trellis_core.models import GraderSpec, Message, TestCase
-from trellis_data.adapters.crosscheck_store import JsonlCrossCheckStore
-from trellis_data.adapters.csv_review import CsvReviewSheet
-from trellis_data.adapters.groq_chat import GroqChat, parse_duration
-from trellis_data.application.cross_check import CrossCheck
-from trellis_data.application.export_review import ExportReview
-from trellis_data.domain.crosscheck import Flag, GradeRecord, case_flags
+from trellis_core.domain.cases import GraderSpec, Message, TestCase
+from trellis_core.domain.enums import Role
+from trellis_core.guard.llm_models import LLM, LLMRole
 from trellis_data.domain.errors import DailyCapReached, ModelCallError
 from trellis_data.domain.models import DraftCase
+from trellis_data.quality.adapters.crosscheck_store import JsonlCrossCheckStore
+from trellis_data.quality.adapters.csv_review import CsvReviewSheet
+from trellis_data.quality.adapters.groq_chat import GroqChat, parse_duration
+from trellis_data.quality.cross_check import CrossCheck
+from trellis_data.quality.crosscheck import Flag, GradeRecord, case_flags
+from trellis_data.quality.export_review import ExportReview
 
 SPEC = LLM(name="m", maker="x", provider="groq", model="org/m", roles=[LLMRole.CROSS_CHECK])
 HI = [Message(role=Role.USER, content="hi")]

@@ -9,39 +9,46 @@ from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
 
-from trellis_core.errors import TrellisError
-from trellis_core.llm_guard import Budget, GuardedTransport, UsageLedger, verify_free
-from trellis_core.llm_models import LLM, LLMRole, ModelsFile
-from trellis_core.models import Provenance
-from trellis_data.adapters.crosscheck_store import JsonlCrossCheckStore
-from trellis_data.adapters.csv_review import CsvReviewSheet
-from trellis_data.adapters.drafters.guidance import load_prompt, render_guidance
-from trellis_data.adapters.drafters.manual import ManualDrafter
-from trellis_data.adapters.extractors.file_extractor import FileDocumentExtractor
-from trellis_data.adapters.groq_chat import OpenAICompatChat
-from trellis_data.adapters.hf.source import HfPublicSource
-from trellis_data.adapters.jsonl_store import (
+from trellis_core.domain.cases import Provenance
+from trellis_core.domain.errors import TrellisError
+from trellis_core.guard.llm_guard import (
+    Budget,
+    GuardedTransport,
+    UsageLedger,
+    provider_keys,
+    verify_free,
+)
+from trellis_core.guard.llm_models import LLM, LLMRole, ModelsFile
+from trellis_data.config.yaml_domain_config import YamlDomainConfigLoader
+from trellis_data.config.yaml_models_config import YamlModelsConfigLoader
+from trellis_data.domain.errors import DomainConfigError
+from trellis_data.drafting.adapters.guidance import load_prompt, render_guidance
+from trellis_data.drafting.adapters.manual import ManualDrafter
+from trellis_data.drafting.check_drafts import CheckDrafts
+from trellis_data.drafting.draft_cases import DraftCases
+from trellis_data.packs.build_packs import BuildPublicSample
+from trellis_data.ports import CaseDrafter, CaseGrader, ChatModel, PublicDatasetSource
+from trellis_data.quality.adapters.crosscheck_store import JsonlCrossCheckStore
+from trellis_data.quality.adapters.csv_review import CsvReviewSheet
+from trellis_data.quality.adapters.groq_chat import OpenAICompatChat
+from trellis_data.quality.adapters.report_writer import FileReportWriter
+from trellis_data.quality.cross_check import CrossCheck, Progress
+from trellis_data.quality.export_review import ExportReview
+from trellis_data.quality.import_review import ImportReview
+from trellis_data.quality.verify_cases import VerifyCases
+from trellis_data.sources.adapters.extractors.file_extractor import FileDocumentExtractor
+from trellis_data.sources.adapters.hf.source import HfPublicSource
+from trellis_data.sources.adapters.xlsx_catalogue import XlsxCatalogue
+from trellis_data.sources.adapters.yaml_public_config import YamlPublicConfigLoader
+from trellis_data.sources.build_registry import BuildRegistry
+from trellis_data.sources.import_public import ImportPublic
+from trellis_data.sources.ingest_documents import IngestDocuments
+from trellis_data.sources.public import PublicDatasetSpec
+from trellis_data.storage.jsonl_store import (
     JsonlCaseStore,
     JsonlPublicCaseStore,
     JsonlSectionStore,
 )
-from trellis_data.adapters.report_writer import FileReportWriter
-from trellis_data.adapters.xlsx_catalogue import XlsxCatalogue
-from trellis_data.adapters.yaml_domain_config import YamlDomainConfigLoader
-from trellis_data.adapters.yaml_models_config import YamlModelsConfigLoader
-from trellis_data.adapters.yaml_public_config import YamlPublicConfigLoader
-from trellis_data.application.build_packs import BuildPublicSample
-from trellis_data.application.build_registry import BuildRegistry
-from trellis_data.application.check_drafts import CheckDrafts
-from trellis_data.application.cross_check import CrossCheck, Progress
-from trellis_data.application.draft_cases import DraftCases
-from trellis_data.application.export_review import ExportReview
-from trellis_data.application.import_public import ImportPublic
-from trellis_data.application.ingest_documents import IngestDocuments
-from trellis_data.application.verify_cases import VerifyCases
-from trellis_data.domain.errors import DomainConfigError
-from trellis_data.domain.ports import CaseDrafter, CaseGrader, ChatModel, PublicDatasetSource
-from trellis_data.domain.public import PublicDatasetSpec
 
 PROMPT_VERSION = "v1"
 CROSS_CHECK_SEED = 20261223
@@ -232,7 +239,7 @@ class DataContainer:
             raise DomainConfigError("cross-check needs graders; run it through the trellis CLI")
         models = budget.models
         cross, judge = self.cross_check_models()
-        transport = GuardedTransport(budget, verified)
+        transport = GuardedTransport(budget, verified, keys=provider_keys(models, os.environ))
         return CrossCheck(
             self.cases,
             JsonlCrossCheckStore(self.paths.crosscheck),
@@ -279,6 +286,10 @@ class DataContainer:
     def export_review(self, seed: int = CROSS_CHECK_SEED) -> ExportReview:
         """review.csv export."""
         return ExportReview(CsvReviewSheet(self.paths.review_sheet, self.paths.root), seed)
+
+    def import_review(self) -> ImportReview:
+        """review.csv import."""
+        return ImportReview(CsvReviewSheet(self.paths.review_sheet, self.paths.root), self.cases)
 
     def guidance(self, domain: str) -> str:
         """Drafting guidance (generic prompt + this domain's rules and targets)."""

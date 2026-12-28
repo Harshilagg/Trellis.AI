@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from trellis_evals.application.run_evaluation import RunRequest
+from trellis_core.engine.run_evaluation import RunRequest
 from trellis_evals.container import Container
 
 

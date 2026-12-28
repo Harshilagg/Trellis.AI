@@ -3,10 +3,10 @@
 import pytest
 
 from tests.factories import make_case
-from trellis_evals.adapters.graders import BUILTIN_GRADERS, LLM_JUDGE
-from trellis_evals.adapters.graders.llm_judge import llm_judge_factory
-from trellis_evals.domain.models import GradeResult, GraderSpec
-from trellis_evals.domain.ports import Grader, GraderFactory
+from trellis_core.domain.results import GradeResult, GraderSpec
+from trellis_core.graders import BUILTIN_GRADERS, LLM_JUDGE
+from trellis_core.graders.llm_judge import llm_judge_factory
+from trellis_core.ports.evaluation import Grader, GraderFactory
 
 # Valid params for each grader. A new grader must add an entry here (enforced below).
 SAMPLE_PARAMS: dict[str, dict[str, object]] = {

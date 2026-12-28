@@ -8,13 +8,13 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner
 
-from trellis_core.models import Message
-from trellis_data.adapters.drafters.llm import LLMDrafter, parse_cases
-from trellis_data.adapters.extractors.loaders import html_to_text
-from trellis_data.adapters.xlsx_catalogue import XlsxCatalogue
+from trellis_core.domain.cases import Message
 from trellis_data.container import DataContainer, DataPaths
 from trellis_data.domain.errors import DomainConfigError, DraftError
-from trellis_data.domain.licence import LicenceStatus
+from trellis_data.drafting.adapters.llm import LLMDrafter, parse_cases
+from trellis_data.sources.adapters.extractors.loaders import html_to_text
+from trellis_data.sources.adapters.xlsx_catalogue import XlsxCatalogue
+from trellis_data.sources.licence import LicenceStatus
 
 runner = CliRunner()
 
@@ -178,8 +178,8 @@ def test_verify_without_grader_skips_self_test(demo_root: Path) -> None:
 
 def test_evals_case_grader_skips_llm_judge() -> None:
     from trellis_cli.grading import EvalsCaseGrader
-    from trellis_core.enums import Category
-    from trellis_core.models import GraderSpec, TestCase
+    from trellis_core.domain.cases import GraderSpec, TestCase
+    from trellis_core.domain.enums import Category
 
     grader = EvalsCaseGrader()
     hit = GraderSpec(type="regex_match", params={"pattern": r"T\s*\+\s*5"})

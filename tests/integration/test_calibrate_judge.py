@@ -1,12 +1,12 @@
 from pathlib import Path
 
 from tests.factories import FIXED_TIME
-from trellis_evals.adapters.storage.csv_label_reader import CsvLabelSource
-from trellis_evals.adapters.storage.jsonl_result_store import JsonlResultStore
-from trellis_evals.application.calibrate_judge import CalibrateJudge
-from trellis_evals.domain.enums import Category
-from trellis_evals.domain.models import CaseResult, GradeResult, GraderOutcome
-from trellis_evals.domain.reports import RunManifest
+from trellis_core.domain.enums import Category
+from trellis_core.domain.reports import RunManifest
+from trellis_core.domain.results import CaseResult, GradeResult, GraderOutcome
+from trellis_core.engine.calibrate_judge import CalibrateJudge
+from trellis_core.storage.csv_label_reader import CsvLabelSource
+from trellis_core.storage.jsonl_result_store import JsonlResultStore
 
 
 def judged(case_id: str, passed: bool | None) -> CaseResult:

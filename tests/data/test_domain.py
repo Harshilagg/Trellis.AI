@@ -3,9 +3,8 @@ from datetime import date
 import pytest
 from pydantic import ValidationError
 
-from trellis_core.models import GraderSpec
+from trellis_core.domain.cases import GraderSpec
 from trellis_data.domain.errors import ExtractionError, LicenceRefusedError
-from trellis_data.domain.licence import LicenceStatus, PublicDataset, Registry, licence_status
 from trellis_data.domain.models import (
     DocumentSpec,
     DraftCase,
@@ -13,8 +12,9 @@ from trellis_data.domain.models import (
     SourceRef,
     TopicWeights,
 )
-from trellis_data.domain.splitting import split_sections
 from trellis_data.domain.text import numbers_in, quote_in, similarity
+from trellis_data.sources.licence import LicenceStatus, PublicDataset, Registry, licence_status
+from trellis_data.sources.splitting import split_sections
 
 
 @pytest.mark.parametrize(

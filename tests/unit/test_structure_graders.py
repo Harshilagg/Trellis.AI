@@ -1,9 +1,9 @@
 import pytest
 
 from tests.factories import make_case
-from trellis_evals.adapters.graders.structure import JsonValidGrader, MaxWordsGrader
-from trellis_evals.domain.errors import PackValidationError
-from trellis_evals.domain.models import GraderSpec
+from trellis_core.domain.errors import PackValidationError
+from trellis_core.domain.results import GraderSpec
+from trellis_core.graders.structure import JsonValidGrader, MaxWordsGrader
 
 CASE = make_case()
 

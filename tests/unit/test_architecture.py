@@ -1,32 +1,35 @@
-"""Dependency rules.
+"""Dependency rules (see docs/architecture.md).
 
-Packages:  trellis_cli -> {trellis_evals, trellis_data} -> trellis_core.
-           trellis_evals and trellis_data never import each other; core imports neither.
-Layers:    domain imports only itself (+ core); application imports only domain (+ core).
+Packages:  trellis_cli -> products -> trellis_core. Products never import each other.
+Purity:    in core, `domain`, `ports` and `stats` do no I/O; in products, I/O lives only in
+           `adapters/`, `storage/`, `config/`, `cli.py` / `cli/` and `container.py`.
 """
 
 import ast
+import importlib
+import warnings
 from pathlib import Path
 
 import pytest
 
-SRC = Path(__file__).parents[2] / "src"
-PACKAGES = ("trellis_core", "trellis_evals", "trellis_data", "trellis_cli")
+from trellis_core import _compat
 
-# package -> Trellis packages it may import (besides itself)
-PACKAGE_DEPS = {
-    "trellis_core": set(),
-    "trellis_evals": {"trellis_core"},
-    "trellis_data": {"trellis_core"},
-    "trellis_cli": {"trellis_core", "trellis_evals", "trellis_data"},
-}
-LAYERED = ("trellis_evals", "trellis_data")
-LAYER_DEPS = {
-    "domain": {"domain"},
-    "application": {"domain", "application"},
-}
-IO_MODULES = {"httpx", "sqlite3", "jinja2", "yaml", "typer", "rich", "datasets", "os", "pathlib"}
-IO_MODULES_DATA = IO_MODULES | {"pypdf", "zipfile", "huggingface_hub"}
+SRC = Path(__file__).parents[2] / "src"
+CORE = "trellis_core"
+CLI = "trellis_cli"
+PACKAGES = sorted(p.name for p in SRC.iterdir() if (p / "__init__.py").is_file())
+PRODUCTS = [p for p in PACKAGES if p not in (CORE, CLI)]
+
+IO_MODULES = {
+    "httpx", "sqlite3", "jinja2", "yaml", "typer", "rich", "datasets", "os", "pathlib", "pypdf",
+    "zipfile", "huggingface_hub", "subprocess", "socket", "google", "mcp", "starlette", "uvicorn",
+}  # fmt: skip
+PURE_CORE = ("domain", "ports", "stats")
+IO_FOLDERS = {"adapters", "storage", "config", "cli"}
+IO_FILES = {"cli.py", "container.py"}
+
+# engine code may use core's inner layers only, never a concrete adapter
+ENGINE_MAY_IMPORT = {"domain", "ports", "stats", "engine"}
 
 
 def imported_modules(path: Path) -> set[str]:
@@ -40,46 +43,66 @@ def imported_modules(path: Path) -> set[str]:
 
 
 def python_files(*parts: str) -> list[Path]:
-    return sorted(SRC.joinpath(*parts).rglob("*.py"))
+    files = sorted(SRC.joinpath(*parts).rglob("*.py"))
+    assert files, f"no files under {parts}: the rule would pass without checking anything"
+    return files
+
+
+def io_violations(path: Path) -> set[str]:
+    return {m.split(".")[0] for m in imported_modules(path)} & IO_MODULES
 
 
 @pytest.mark.parametrize("package", PACKAGES)
 def test_package_dependencies(package: str) -> None:
-    allowed = PACKAGE_DEPS[package] | {package}
+    allowed = {package, CORE} | (set(PACKAGES) if package == CLI else set())
+    if package == CORE:
+        allowed = {CORE}
     for path in python_files(package):
         for module in imported_modules(path):
             root = module.split(".")[0]
             if root in PACKAGES:
-                assert root in allowed, f"{package}/{path.name} imports {module}"
+                assert root in allowed, f"{path.relative_to(SRC)} imports {module}"
 
 
-@pytest.mark.parametrize("package", LAYERED)
-@pytest.mark.parametrize("layer", LAYER_DEPS)
-def test_layer_imports_point_inward(package: str, layer: str) -> None:
-    for path in python_files(package, layer):
+@pytest.mark.parametrize("layer", PURE_CORE)
+def test_core_inner_layers_are_pure(layer: str) -> None:
+    for path in python_files(CORE, layer):
+        assert not io_violations(path), f"{path.relative_to(SRC)}: {io_violations(path)}"
         for module in imported_modules(path):
-            if module.startswith(f"{package}."):
-                assert module.split(".")[1] in LAYER_DEPS[layer], f"{path.name} imports {module}"
+            if module.startswith(f"{CORE}."):
+                # ports/evaluation.py re-uses the pure model-config types in guard.llm_models
+                assert module.split(".")[1] in PURE_CORE, f"{path.name} imports {module}"
 
 
-@pytest.mark.parametrize(
-    ("package", "forbidden"),
-    [("trellis_evals", IO_MODULES), ("trellis_data", IO_MODULES_DATA)],
-)
-def test_domain_has_no_io_dependencies(package: str, forbidden: set[str]) -> None:
-    for path in python_files(package, "domain"):
-        roots = {m.split(".")[0] for m in imported_modules(path)}
-        assert not roots & forbidden, f"{path.name} imports {roots & forbidden}"
+def test_engine_depends_on_ports_not_adapters() -> None:
+    for path in python_files(CORE, "engine"):
+        assert not io_violations(path), f"{path.name}: {io_violations(path)}"
+        for module in imported_modules(path):
+            if module.startswith(f"{CORE}."):
+                assert module.split(".")[1] in ENGINE_MAY_IMPORT, f"{path.name} imports {module}"
 
 
-def test_core_models_have_no_io_dependencies() -> None:
-    for name in ("models.py", "enums.py", "errors.py"):
-        roots = {m.split(".")[0] for m in imported_modules(SRC / "trellis_core" / name)}
-        assert not roots & IO_MODULES, f"{name} imports {roots & IO_MODULES}"
+@pytest.mark.parametrize("package", [p for p in PRODUCTS if p != "trellis_evals"])
+def test_product_io_stays_in_adapters(package: str) -> None:
+    for path in python_files(package):
+        inner = path.relative_to(SRC / package)
+        if set(inner.parts[:-1]) & IO_FOLDERS or inner.name in IO_FILES:
+            continue
+        assert not io_violations(path), f"{path.relative_to(SRC)}: {io_violations(path)}"
 
 
-def test_only_trellis_cli_wires_both_packages() -> None:
-    for package in ("trellis_core", "trellis_evals", "trellis_data"):
+def test_no_module_uses_an_old_import_path() -> None:
+    for package in PACKAGES:
         for path in python_files(package):
-            roots = {m.split(".")[0] for m in imported_modules(path)}
-            assert not {"trellis_evals", "trellis_data"} <= roots, path
+            stale = [m for m in imported_modules(path) if _compat.new_name(m)]
+            assert not stale, f"{path.relative_to(SRC)} still imports {stale}"
+
+
+@pytest.mark.parametrize("old", sorted(_compat.MOVED))
+def test_old_import_paths_give_the_same_module(old: str) -> None:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)
+        module = importlib.import_module(old)
+    assert module is importlib.import_module(_compat.MOVED[old])
+    assert module.__spec__ is not None
+    assert module.__spec__.name == _compat.MOVED[old]

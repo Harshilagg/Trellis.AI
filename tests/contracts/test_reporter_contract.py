@@ -5,10 +5,10 @@ from datetime import UTC, datetime
 import pytest
 
 from tests.factories import make_result
-from trellis_evals.adapters.reporting import BUILTIN_REPORTERS
-from trellis_evals.domain.ports import Reporter
-from trellis_evals.domain.reports import RenderedReport, RunManifest, RunReport
-from trellis_evals.domain.scoring import summarize_run
+from trellis_core.domain.reports import RenderedReport, RunManifest, RunReport
+from trellis_core.ports.evaluation import Reporter
+from trellis_core.reporting import BUILTIN_REPORTERS
+from trellis_core.stats.scoring import summarize_run
 
 MANIFEST = RunManifest(
     run_id="r",

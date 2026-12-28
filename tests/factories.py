@@ -5,8 +5,8 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
-from trellis_evals.domain.enums import Category
-from trellis_evals.domain.models import (
+from trellis_core.domain.enums import Category
+from trellis_core.domain.results import (
     CaseResult,
     GradeResult,
     GraderOutcome,

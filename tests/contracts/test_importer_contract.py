@@ -5,12 +5,12 @@ from collections.abc import Sequence
 import pytest
 
 from tests.fakes import FakeClock
-from trellis_evals.adapters.importers import bfcl, ifeval, prompt_injections, squad_v2, tau_bench
-from trellis_evals.adapters.importers import xstest as xs
-from trellis_evals.adapters.importers._common import Row, SamplingImporter
-from trellis_evals.config import AppConfig
+from trellis_core.config.settings import AppConfig
+from trellis_core.ports.evaluation import DatasetImporter
 from trellis_evals.container import Container
-from trellis_evals.domain.ports import DatasetImporter
+from trellis_evals.importers import bfcl, ifeval, prompt_injections, squad_v2, tau_bench
+from trellis_evals.importers import xstest as xs
+from trellis_evals.importers._common import Row, SamplingImporter
 
 ROWS: dict[str, tuple[object, list[Row]]] = {
     "xstest": (
@@ -90,6 +90,6 @@ async def test_importer_contract(name: str) -> None:
 
 
 def test_every_builtin_importer_has_contract_rows() -> None:
-    from trellis_evals.adapters.importers import BUILTIN_IMPORTERS
+    from trellis_evals.importers import BUILTIN_IMPORTERS
 
     assert {name for name, _ in BUILTIN_IMPORTERS} == set(ROWS)

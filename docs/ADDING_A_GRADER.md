@@ -3,7 +3,7 @@
 A grader answers one question about one answer: does it pass this check? Adding one
 takes **one new file, one registration line and tests**. No existing class changes.
 
-## 1. Write the grader: `src/trellis_evals/adapters/graders/<name>.py`
+## 1. Write the grader: `src/trellis_core/graders/<name>.py`
 
 ```python
 class StartsWithParams(GraderParams):          # strict pydantic model for the params
@@ -29,13 +29,13 @@ class StartsWithGrader:
 ```
 
 Rules:
-- Validate params in `from_spec`, so mistakes surface in `trellis validate`, not mid-run.
+- Validate params in `from_spec`, so mistakes surface in `trellis evals validate`, not mid-run.
 - `score` is 0–1. Give partial credit where it makes sense (see `ContainsAllGrader`).
 - Return `GradeResult.skip(reason)` when the grader can't decide; skipped results don't
   count toward pass rates.
 - Never put full PII in `reason` (use `pii.mask`).
 
-## 2. Register it: one line in `adapters/graders/__init__.py`
+## 2. Register it: one line in `trellis_core/graders/__init__.py`
 
 ```python
     ("starts_with", StartsWithGrader.from_spec),

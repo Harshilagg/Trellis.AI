@@ -5,13 +5,13 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from trellis_cli.grading import EvalsCaseGrader
-from trellis_core.enums import Category
-from trellis_core.errors import DatasetImportError
-from trellis_core.models import Provenance, TestCase
-from trellis_data.adapters.hf.mappers import MAPPERS
-from trellis_data.application.import_public import ImportPublic
-from trellis_data.domain.licence import PublicDataset, Registry
-from trellis_data.domain.public import (
+from trellis_core.domain.cases import Provenance, TestCase
+from trellis_core.domain.enums import Category
+from trellis_core.domain.errors import DatasetImportError
+from trellis_data.sources.adapters.hf.mappers import MAPPERS
+from trellis_data.sources.import_public import ImportPublic
+from trellis_data.sources.licence import PublicDataset, Registry
+from trellis_data.sources.public import (
     ImportStatus,
     PublicDatasetSpec,
     PublicImportConfig,
