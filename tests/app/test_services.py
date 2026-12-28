@@ -343,8 +343,10 @@ def test_estimates_and_consent(trellis: Trellis) -> None:
     text = " ".join(plain["warnings"])
     assert "production system" in text and "can act" in text and "will be skipped" in text
     judged = {**spec, "judge": True}
-    assert "outside models: free-judge" in " ".join(t.post("/runs/estimate", judged)["warnings"])
-    assert "outside models" in t.start(409, **judged)["error"]["message"]
+    assert "outside models: client-judge at groq" in " ".join(
+        t.post("/runs/estimate", judged)["warnings"]
+    )
+    assert "may not be sent to client-judge" in t.start(409, **judged)["error"]["message"]
     both = {"models": ["free-model"], "client_pack": choice, "repeats": 2}
     [line] = t.post("/runs/estimate", both)["requests"]
     assert (line["requests"], line["days"], line["key"]) == (16, 4, "GROQ_API_KEY")
@@ -465,3 +467,28 @@ def test_labelled_secrets_are_removed_and_ordinary_text_is_kept() -> None:
     assert "hunter2hunter2" not in clean_text('{"password": "hunter2hunter2"}')
     for text in ("Your password: never share it with anyone", "The token fee is ₹50."):
         assert "₹50" in clean_text(text) or "share it with anyone" in clean_text(text)
+
+
+def test_only_providers_that_promise_not_to_train_can_be_allowed(trellis: Trellis) -> None:
+    t = trellis
+    offered = {p["name"]: p for p in t.get("/outside-providers")}
+    assert offered["groq"]["can_be_allowed"] and offered["groq"]["terms_url"]
+    assert not offered["gemini"]["can_be_allowed"]
+    for bad in (["gemini"], ["groq", "gemini"], ["nobody"], []):
+        body = {"allow_outside_processing": True, "outside_providers": bad}
+        t.put("/settings", body, 422)
+    assert t.get("/settings")["allow_outside_processing"] is False
+    t.allow_groq()
+    latest = t.get("/audit")[0]
+    assert latest["action"] == "change data settings"
+    assert latest["detail"]["outside_providers"] == "groq"
+    pack = t.add_pack(CASE)
+    t.start(models=["free-model"], client_pack={"pack_id": pack})
+    assert t.get("/audit")[0]["detail"]["client_data_sent_to"] == "groq"
+
+
+def test_a_prompt_or_context_is_client_data_too(trellis: Trellis) -> None:
+    spec = {"models": ["free-model"], "trellis": [{"sector": "bfsi"}]}
+    trellis.start(409, **spec, context="our internal policy")
+    trellis.start(409, **spec, system_prompt="our prompt")
+    trellis.start(**spec)

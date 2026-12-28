@@ -17,6 +17,7 @@ from trellis_app.domain.models import (
     JobState,
     ModelInfo,
     Org,
+    OutsideProvider,
     PackVersion,
     Report,
     Run,
@@ -59,6 +60,10 @@ class WorkerStore(Protocol):
 
     def target(self, org_id: str, target_id: str) -> Target:
         """The target."""
+        ...
+
+    def allowed_providers(self, org_id: str) -> frozenset[str]:
+        """The outside providers that may see this organisation's data now."""
         ...
 
     def save_manifest(self, org_id: str, manifest: RunManifest) -> None:
@@ -271,6 +276,10 @@ class ModelBudgets(Protocol):
         """Models that can be chosen for a run."""
         ...
 
-    def judge(self) -> ModelInfo | None:
-        """The judge."""
+    def judge(self, client_data: bool) -> ModelInfo | None:
+        """The judge: another one for runs that hold client data."""
+        ...
+
+    def providers(self) -> list[OutsideProvider]:
+        """Every provider behind these models, and whether its terms allow client data."""
         ...

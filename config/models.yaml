@@ -21,6 +21,11 @@ providers:
     # Groq's ordinary per-minute 429s carry an "upgrade / billing" upsell link, so only
     # HTTP 402 counts as a paid-tier stop here.
     stop_on_billing_mention: false
+    # Client data may be sent here, if the client allows it: the terms forbid training on it.
+    no_training_terms:
+      url: https://console.groq.com/docs/legal/services-agreement
+      says: "Groq is not permitted to use Inputs or Outputs for training or fine-tuning any AI Model Services or other models (section 4.2)"
+      checked: 2026-12-29
 
   # Second Groq key (a separate Groq account): its own budget, caps and usage rows. Runs never move from one key to the
   # other. Used for security tests, so they don't compete with the cross-check.
@@ -32,6 +37,7 @@ providers:
     min_interval_s: 2.5
     stop_on_billing_mention: false
 
+  # Never for client data: free Gemini may use what it is sent to improve Google's products.
   gemini:
     base_url: https://generativelanguage.googleapis.com/v1beta/openai
     api_key_env: GEMINI_API_KEY
@@ -44,6 +50,7 @@ providers:
     min_interval_s: 13
     stop_on_billing_mention: true
 
+  # Never for client data: free models here may log and train on what they are sent.
   openrouter:
     base_url: https://openrouter.ai/api/v1
     api_key_env: OPENROUTER_API_KEY
@@ -66,7 +73,7 @@ models:
      roles: [cross_check],
      params: {temperature: 0, max_completion_tokens: 800}}
   - {name: gpt-oss-120b, maker: OpenAI, provider: groq, model: openai/gpt-oss-120b,
-     roles: [cross_check_judge, ranked],
+     roles: [cross_check_judge, ranked, client_judge],
      params: {temperature: 0, max_completion_tokens: 4096, reasoning_effort: low}}
 
   # ---- security tests (second Groq key) ----------------------------------

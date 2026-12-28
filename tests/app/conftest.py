@@ -25,13 +25,17 @@ from trellis_worker.main import build_worker
 MODELS = """
 providers:
   groq: {base_url: "https://groq.test/v1", api_key_env: GROQ_API_KEY, free_check: listed,
-         daily_cap_per_model: 5, min_interval_s: 0}
+         daily_cap_per_model: 5, min_interval_s: 0,
+         no_training_terms: {url: "https://groq.test/terms", checked: 2026-12-29,
+                             says: "never trains on inputs or outputs"}}
   gemini: {base_url: "https://gemini.test/v1", api_key_env: GEMINI_API_KEY, free_check: listed,
            daily_cap_per_model: 4, min_interval_s: 0}
 models:
   - {name: free-model, maker: A, provider: groq, model: a/free, roles: [ranked]}
   - {name: free-judge, maker: B, provider: gemini, model: b/judge, roles: [judge],
      params: {json_mode: true}}
+  - {name: client-judge, maker: C, provider: groq, model: c/judge, roles: [client_judge],
+     daily_cap: 4}
 """
 ENV = {"GROQ_API_KEY": "groq-secret-key-1", "GEMINI_API_KEY": "gemini-secret-key-1"}
 
@@ -98,10 +102,12 @@ class Network:
                 raise reply
             return reply if isinstance(reply, httpx.Response) else httpx.Response(200, json=reply)
         if request.method == "GET":
-            return httpx.Response(200, json={"data": [{"id": "a/free"}, {"id": "b/judge"}]})
+            return httpx.Response(
+                200, json={"data": [{"id": "a/free"}, {"id": "b/judge"}, {"id": "c/judge"}]}
+            )
         body = json.loads(request.content)
         self.models.append(body)
-        said = self.model_reply(body) if host == "groq.test" else self.judge_reply(body)
+        said = self.model_reply(body) if body["model"] == "a/free" else self.judge_reply(body)
         if isinstance(said, httpx.Response):
             return said
         return httpx.Response(200, json={"choices": [{"message": {"content": said}}]})
@@ -157,6 +163,9 @@ class Trellis:
     @property
     def ctx(self) -> Context:
         return Context(org_id=self.app.store.orgs()[0].id, actor="test")
+
+    def allow_groq(self) -> None:
+        self.put("/settings", {"allow_outside_processing": True, "outside_providers": ["groq"]})
 
     def add_target(self, key: str | None = None, **changes: Any) -> dict[str, Any]:
         body = {"target": {**TARGET, **changes}, "key": key}

@@ -28,7 +28,8 @@ class Models(Frozen):
     """The free models Trellis may ask, with what is left of today's limits."""
 
     models: list[ModelInfo]
-    judge: ModelInfo | None
+    judge: ModelInfo | None  # for Trellis' own cases on hosted models
+    client_judge: ModelInfo | None  # for every run with something of yours in it
 
 
 class NewReport(Frozen):
@@ -40,7 +41,9 @@ class NewReport(Frozen):
 @router.get("/models")
 def models(_: Signed, app: App) -> Models:
     """Models for runs, the judge, and usage left today."""
-    return Models(models=app.runs.models(), judge=app.runs.judge())
+    return Models(
+        models=app.runs.models(), judge=app.runs.judge(False), client_judge=app.runs.judge()
+    )
 
 
 @router.get("/models/{name}/history")

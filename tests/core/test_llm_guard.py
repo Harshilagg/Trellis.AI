@@ -25,11 +25,12 @@ from trellis_core.guard.llm_guard import (
     GuardedTransport,
     UsageLedger,
     check_env_file,
+    load_models_file,
     provider_keys,
     token_wait,
     verify_free,
 )
-from trellis_core.guard.llm_models import ModelsFile
+from trellis_core.guard.llm_models import LLMRole, ModelsFile, Provider
 
 PROVIDERS: dict[str, Any] = {
     "groq": {
@@ -375,3 +376,28 @@ def test_waits_until_the_next_request_fits_the_token_limit() -> None:
     assert 15 <= token_wait(headers, body) <= 16  # 2,000 short, refilled at 133 a second
     assert token_wait({**headers, "x-ratelimit-remaining-tokens": "7000"}, body) == 0
     assert token_wait({}, body) == 0  # providers that don't report it
+
+
+def test_client_data_never_goes_to_providers_that_may_train() -> None:
+    terms = {
+        "url": "https://x.test/terms",
+        "says": "we never train on API data",
+        "checked": "2026-12-29",
+    }
+    base = {
+        "api_key_env": "K",
+        "free_check": "listed",
+        "daily_cap_total": 5,
+        "no_training_terms": terms,
+    }
+    assert Provider(base_url="https://api.groq.com/openai/v1", **base).no_training_terms
+    for host in ("generativelanguage.googleapis.com/v1beta/openai", "openrouter.ai/api/v1"):
+        with pytest.raises(ValueError, match="must never receive client data"):
+            Provider(base_url=f"https://{host}", **base)
+
+
+def test_the_shipped_client_judge_is_allowed_to_see_client_data() -> None:
+    models = load_models_file(Path("config/models.yaml"))
+    [judge] = models.by_role(LLMRole.CLIENT_JUDGE)
+    fit = {n for n, p in models.providers.items() if p.no_training_terms}
+    assert judge.provider in fit and fit == {"groq"}

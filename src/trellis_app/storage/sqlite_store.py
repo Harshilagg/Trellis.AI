@@ -155,6 +155,10 @@ class SqliteClientStore:
         """See the port."""
         return self._one(Org, "organisation", "SELECT body FROM orgs WHERE id = ?", org_id)
 
+    def allowed_providers(self, org_id: str) -> frozenset[str]:
+        """See the port."""
+        return self.org(org_id).settings.allowed_providers
+
     def orgs(self) -> list[Org]:
         """See the port."""
         return self._bodies(Org, "SELECT body FROM orgs ORDER BY id")

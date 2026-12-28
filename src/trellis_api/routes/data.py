@@ -7,7 +7,7 @@ from typing import Annotated
 from fastapi import APIRouter, Query
 
 from trellis_api.auth import App, Signed
-from trellis_app.domain.models import AuditEvent, Deleted, OrgSettings
+from trellis_app.domain.models import AuditEvent, Deleted, OrgSettings, OutsideProvider
 from trellis_core.domain.cases import Frozen
 
 router = APIRouter(tags=["data"])
@@ -21,13 +21,19 @@ class Confirm(Frozen):
 
 @router.get("/settings")
 def settings(ctx: Signed, app: App) -> OrgSettings:
-    """How long answers are kept, and whether outside models may see your data."""
+    """How long answers are kept, and which outside providers may see your data."""
     return app.data.org(ctx).settings
+
+
+@router.get("/outside-providers")
+def outside_providers(_: Signed, app: App) -> list[OutsideProvider]:
+    """Companies whose models Trellis can call, and whether they can be allowed to see your data."""
+    return app.data.providers()
 
 
 @router.put("/settings")
 def change_settings(data: OrgSettings, ctx: Signed, app: App) -> OrgSettings:
-    """Change the data settings. A shorter retention applies at once."""
+    """Change the data settings. They apply at once, also to runs that are going."""
     return app.data.change_settings(ctx, data).settings
 
 

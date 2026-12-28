@@ -9,7 +9,7 @@ import httpx
 import pytest
 
 from tests.app.conftest import CASE, ENV, Trellis
-from trellis_app.domain.models import Job
+from trellis_app.domain.models import Job, OrgSettings
 from trellis_worker.main import build_worker
 
 
@@ -180,7 +180,7 @@ async def test_an_agent_is_never_asked_twice_but_a_chatbot_is(trellis: Trellis) 
 
 async def test_judge_waits_for_its_limit_and_answers_are_not_asked_again(trellis: Trellis) -> None:
     t = trellis
-    t.put("/settings", {"allow_external_models": True})
+    t.allow_groq()
     asked = [{"id": f"j{i}", "question": f"q{i}", "expected_answer": "a"} for i in range(6)]
     target, pack = t.add_target()["id"], t.add_pack(*asked)
     spec = {"target_id": target, "client_pack": {"pack_id": pack}, "judge": True}
@@ -194,7 +194,9 @@ async def test_judge_waits_for_its_limit_and_answers_are_not_asked_again(trellis
     # the ledger uses the real clock, so its 24 hours can't be skipped: raise the cap instead
     config = t.app.root / "config" / "models.yaml"
     config.write_text(
-        config.read_text().replace("daily_cap_per_model: 4", "daily_cap_per_model: 9")
+        config.read_text()
+        .replace("daily_cap_per_model: 5", "daily_cap_per_model: 9")
+        .replace("daily_cap: 4", "daily_cap: 9")
     )
     del t.app.__dict__["models"]
     t.clock.forward(days=2)
@@ -207,7 +209,7 @@ async def test_judge_waits_for_its_limit_and_answers_are_not_asked_again(trellis
 
 async def test_a_judge_that_never_makes_sense_does_not_loop(trellis: Trellis) -> None:
     t = trellis
-    t.put("/settings", {"allow_external_models": True})
+    t.allow_groq()
     t.network.judge_reply = lambda _: "no idea"
     pack = t.add_pack({"id": "j", "question": "q", "expected_answer": "a"})
     run = t.start(target_id=t.add_target()["id"], client_pack={"pack_id": pack}, judge=True)
@@ -256,3 +258,42 @@ async def test_without_a_trace_tool_checks_are_skipped_never_passed(trellis: Tre
     )
     run = await t.finished(target_id=t.add_target()["id"], client_pack={"pack_id": pack})
     assert t.get(f"/runs/{run}/cases")[0]["verdict"] == "skipped"
+
+
+async def test_client_data_only_goes_to_the_client_judge(trellis: Trellis) -> None:
+    t = trellis
+    t.allow_groq()
+    pack = t.add_pack({"id": "j", "question": "q", "expected_answer": "a"})
+    target = t.add_target()["id"]
+    run = await t.finished(target_id=target, client_pack={"pack_id": pack}, judge=True)
+    await t.finished(target_id=target, trellis=[{"sector": "bfsi"}], judge=True)
+    assert {m["model"] for m in t.network.models} == {"c/judge"}
+    assert t.get(f"/runs/{run}")["run"]["judge"] == "client-judge"
+
+
+async def test_withdrawing_consent_stops_open_runs(trellis: Trellis) -> None:
+    t = trellis
+    t.allow_groq()
+    asked = [{"id": f"j{i}", "question": "q", "expected_answer": "a"} for i in range(6)]
+    pack = t.add_pack(*asked)
+    spec = {"target_id": t.add_target()["id"], "client_pack": {"pack_id": pack}}
+    judged = t.start(**spec, judge=True)["run"]["id"]
+    await t.work()
+    assert progress(t, judged)["state"] == "paused_for_quota"
+    plain = t.start(**spec)["run"]["id"]
+    t.put("/settings", {"allow_outside_processing": False, "outside_providers": ["groq"]})
+    assert progress(t, judged)["state"] == "cancelled" and progress(t, plain)["state"] == "queued"
+    t.post(f"/runs/{judged}/resume", status=409)
+
+
+async def test_the_worker_checks_consent_itself(trellis: Trellis) -> None:
+    t = trellis
+    t.allow_groq()
+    pack = t.add_pack({"id": "j", "question": "q", "expected_answer": "a"})
+    run = t.start(target_id=t.add_target()["id"], client_pack={"pack_id": pack}, judge=True)
+    org = t.app.store.org(t.ctx.org_id)
+    t.app.store.save_org(org.model_copy(update={"settings": OrgSettings()}))  # behind the API
+    await t.work()
+    state = progress(t, run["run"]["id"])
+    assert state["state"] == "failed" and "no longer be sent to groq" in state["message"]
+    assert t.network.client == t.network.models == []

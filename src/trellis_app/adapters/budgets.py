@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from trellis_app.domain.models import ModelInfo
+from trellis_app.domain.models import ModelInfo, OutsideProvider
 from trellis_core.guard.llm_guard import Budget
-from trellis_core.guard.llm_models import LLM, LLMRole
+from trellis_core.guard.llm_models import LLM, LLMRole, Provider
 
 
 class GuardBudgets:
@@ -39,8 +39,30 @@ class GuardBudgets:
         budget = self._budget()
         return [self._info(budget, m) for m in budget.models.by_role(LLMRole.RANKED)]
 
-    def judge(self) -> ModelInfo | None:
+    def judge(self, client_data: bool) -> ModelInfo | None:
         """See the port."""
         budget = self._budget()
-        judges = budget.models.by_role(LLMRole.JUDGE)
+        role = LLMRole.CLIENT_JUDGE if client_data else LLMRole.JUDGE
+        judges = budget.models.by_role(role)
         return self._info(budget, judges[0]) if judges else None
+
+    def providers(self) -> list[OutsideProvider]:
+        """See the port."""
+        models = self._budget().models
+        used = {
+            m.provider
+            for role in (LLMRole.RANKED, LLMRole.JUDGE, LLMRole.CLIENT_JUDGE)
+            for m in models.by_role(role)
+        }
+        return [_outside(name, models.providers[name]) for name in sorted(used)]
+
+
+def _outside(name: str, provider: Provider) -> OutsideProvider:
+    terms = provider.no_training_terms
+    if terms is None:
+        why = "Its free tier may keep or train on what it is sent, so it never gets your data."
+        return OutsideProvider(name=name, can_be_allowed=False, terms_say=why)
+    return OutsideProvider(
+        name=name, can_be_allowed=True, terms_say=terms.says, terms_url=terms.url,
+        checked=terms.checked,
+    )  # fmt: skip

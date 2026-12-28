@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import re
 import uuid
-from datetime import datetime
+from collections.abc import Set
+from datetime import date, datetime
 from enum import StrEnum
 from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
@@ -32,9 +33,30 @@ class OrgSettings(Frozen):
     """What a client decides about their data."""
 
     retention_days: int = Field(default=30, ge=1, le=365)  # for answers and traces
-    # Send this organisation's questions and answers to outside models (the judge, or models
-    # chosen for a run). Off until the client agrees: free tiers may keep what they are sent.
-    allow_external_models: bool = False
+    # Let outside models (the judge, or models chosen for a run) see this organisation's data.
+    # Off until the client agrees, and then only for the providers they name.
+    allow_outside_processing: bool = False
+    outside_providers: list[str] = Field(default_factory=list, max_length=20)
+
+    @field_validator("outside_providers")
+    @classmethod
+    def _in_order(cls, names: list[str]) -> list[str]:
+        return sorted(set(names))
+
+    @property
+    def allowed_providers(self) -> frozenset[str]:
+        """Who may receive this organisation's data now."""
+        return frozenset(self.outside_providers if self.allow_outside_processing else ())
+
+
+class OutsideProvider(Frozen):
+    """A company whose models Trellis can call, and whether client data may go there."""
+
+    name: str
+    can_be_allowed: bool  # its terms say it doesn't train on API data
+    terms_say: str
+    terms_url: str | None = None
+    checked: date | None = None
 
 
 class Org(Frozen):
@@ -312,6 +334,11 @@ class RunSpec(Frozen):
             raise ValueError("choose Trellis cases, a client pack, or both")
         return self
 
+    @property
+    def holds_client_data(self) -> bool:
+        """Whether models in this run would see something of the client's."""
+        return bool(self.target_id or self.client_pack or self.context or self.system_prompt)
+
 
 class RequestEstimate(Frozen):
     """Requests to one system, and how they fit its daily limit."""
@@ -362,7 +389,13 @@ class Run(Frozen):
     cases: int
     answers: int  # cases x repeats x subjects
     system_prompt: str | None = None
+    judge: str | None = None  # the judge model's name
+    providers: list[str] = Field(default_factory=list)  # behind the models and the judge
     created_at: datetime
+
+    def refused_providers(self, allowed: Set[str]) -> list[str]:
+        """Providers this run needs that may not see this organisation's data."""
+        return sorted(set(self.providers) - allowed) if self.spec.holds_client_data else []
 
 
 class Job(Frozen):

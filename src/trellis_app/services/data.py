@@ -5,9 +5,17 @@ from __future__ import annotations
 from datetime import timedelta
 
 from trellis_app.domain.errors import Invalid
-from trellis_app.domain.models import AuditEvent, Context, Deleted, Org, OrgSettings
-from trellis_app.ports import ClientStore, SecretStore
+from trellis_app.domain.models import (
+    AuditEvent,
+    Context,
+    Deleted,
+    Org,
+    OrgSettings,
+    OutsideProvider,
+)
+from trellis_app.ports import ClientStore, ModelBudgets, SecretStore
 from trellis_app.services.audit import Audit
+from trellis_app.services.runs import RunService
 from trellis_core.ports.evaluation import Clock
 
 CONFIRM = "delete all data"
@@ -17,10 +25,18 @@ class DataService:
     """Settings, retention, deletion and the audit log."""
 
     def __init__(
-        self, store: ClientStore, secrets: SecretStore, audit: Audit, clock: Clock
+        self,
+        store: ClientStore,
+        secrets: SecretStore,
+        budgets: ModelBudgets,
+        runs: RunService,
+        audit: Audit,
+        clock: Clock,
     ) -> None:
         self._store = store
         self._secrets = secrets
+        self._budgets = budgets
+        self._runs = runs
         self._audit = audit
         self._clock = clock
 
@@ -28,14 +44,31 @@ class DataService:
         """The organisation and its settings."""
         return self._store.org(ctx.org_id)
 
+    def providers(self) -> list[OutsideProvider]:
+        """Outside providers, and whether their terms let them receive client data."""
+        return self._budgets.providers()
+
+    def _check_providers(self, settings: OrgSettings) -> None:
+        fit = {p.name for p in self.providers() if p.can_be_allowed}
+        if refused := sorted(set(settings.outside_providers) - fit):
+            raise Invalid(
+                f"{', '.join(refused)} can't be allowed: only providers whose terms say they don't "
+                f"train on API data can ({', '.join(sorted(fit)) or 'none now'})"
+            )
+        if settings.allow_outside_processing and not settings.outside_providers:
+            raise Invalid("name at least one provider to allow")
+
     def change_settings(self, ctx: Context, settings: OrgSettings) -> Org:
-        """Replace the settings. A shorter retention applies at once."""
+        """Replace the settings. They apply at once, also to runs that are going."""
+        self._check_providers(settings)
         org = self.org(ctx).model_copy(update={"settings": settings})
         self._store.save_org(org)
         self._audit.record(
             ctx, "change data settings", retention_days=str(settings.retention_days),
-            allow_external_models=str(settings.allow_external_models).lower(),
+            outside_processing="allowed" if settings.allow_outside_processing else "off",
+            outside_providers=", ".join(sorted(settings.allowed_providers)) or "none",
         )  # fmt: skip
+        self._runs.stop_disallowed(ctx)
         self._expire(org)
         return org
 

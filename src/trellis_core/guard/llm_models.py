@@ -5,20 +5,25 @@ Pure data + validation (no IO). Rules enforced here, so a bad file fails before 
 - OpenRouter-style providers can require a model-id pattern (e.g. ":free$");
 - exactly 3 distinct cross-check models and 1 cross-check judge outside them;
 - ranked models are never cross-check models, whichever key they run on;
+- a provider may receive client data only with written no-training terms, and some never may;
 - the ranking judge's maker differs from every ranked model's maker.
 """
 
 from __future__ import annotations
 
 import re
+from datetime import date
 from enum import StrEnum
 from typing import Any
+from urllib.parse import urlsplit
 
 from pydantic import Field, model_validator
 
 from trellis_core.domain.cases import Frozen
 
 CROSS_CHECK_SIZE = 3
+# Their free tiers may train on what they are sent, whatever a config file says.
+NEVER_CLIENT_DATA = frozenset({"generativelanguage.googleapis.com", "openrouter.ai"})
 
 
 class FreeCheck(StrEnum):
@@ -36,6 +41,15 @@ class LLMRole(StrEnum):
     RANKED = "ranked"
     JUDGE = "judge"  # judge for ranking runs (trellis evals run)
     AGENT = "agent"  # the security attacker
+    CLIENT_JUDGE = "client_judge"  # judge for runs that hold client data
+
+
+class NoTrainingTerms(Frozen):
+    """Where a provider promises not to train on API data."""
+
+    url: str = Field(pattern=r"^https://")
+    says: str = Field(min_length=20)
+    checked: date  # when a person or script last read it
 
 
 class Provider(Frozen):
@@ -51,6 +65,14 @@ class Provider(Frozen):
     # Stop the whole run if an error body mentions billing / credits / a paid tier. Off only
     # for providers whose ordinary rate-limit messages carry an upsell link (Groq).
     stop_on_billing_mention: bool = True
+    no_training_terms: NoTrainingTerms | None = None  # None: never gets client data
+
+    @model_validator(mode="after")
+    def _client_data(self) -> Provider:
+        host = urlsplit(self.base_url).hostname or ""
+        if self.no_training_terms and host in NEVER_CLIENT_DATA:
+            raise ValueError(f"{host} must never receive client data")
+        return self
 
     @model_validator(mode="after")
     def _has_cap(self) -> Provider:
@@ -130,6 +152,12 @@ class ModelsFile(Frozen):
         reused = [m.name for m in ranked if m.model in cross_ids]
         if reused:
             raise ValueError(f"ranked models must not be cross_check models: {reused}")
+        client_judges = self.by_role(LLMRole.CLIENT_JUDGE)
+        if len(client_judges) > 1:
+            raise ValueError("at most one client_judge")
+        for m in client_judges:
+            if self.providers[m.provider].no_training_terms is None:
+                raise ValueError(f"client_judge {m.name}: {m.provider} has no no_training_terms")
         judges = self.by_role(LLMRole.JUDGE)
         if len(judges) > 1:
             raise ValueError("at most one ranking judge")

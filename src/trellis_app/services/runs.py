@@ -36,6 +36,10 @@ from trellis_core.domain.cases import TestCase, TestPack
 from trellis_core.ports.evaluation import Clock
 
 WORKER_SILENT = timedelta(seconds=60)
+NOT_ALLOWED = (
+    "your data may not be sent to {}. Allow the provider in the data settings, if its terms permit "
+    "that, or run without the judge and with your own system"
+)
 
 
 @dataclass(frozen=True)
@@ -47,6 +51,12 @@ class _Plan:
     cases: list[TestCase]
     pack_name: str
     system_prompt: str | None
+    judge: ModelInfo | None
+
+    @property
+    def outside(self) -> list[ModelInfo]:
+        """Every outside model the run uses."""
+        return [*self.models, *([self.judge] if self.judge else [])]
 
 
 class RunService:
@@ -78,9 +88,9 @@ class RunService:
         """The free models, with what is left today."""
         return self._budgets.models()
 
-    def judge(self) -> ModelInfo | None:
+    def judge(self, client_data: bool = True) -> ModelInfo | None:
         """The judge, with what is left today."""
-        return self._budgets.judge()
+        return self._budgets.judge(client_data)
 
     # ------------------------------------------------------------ planning
 
@@ -103,9 +113,16 @@ class RunService:
         known = {m.name: m for m in self._budgets.models()} if spec.models else {}
         if unknown := [m for m in spec.models if m not in known]:
             raise Invalid(f"unknown models: {', '.join(unknown)}")
-        return _Plan(
-            target, [known[m] for m in spec.models], cases, " + ".join(names), system_prompt
-        )
+        models = [known[m] for m in spec.models]
+        judge = self._budgets.judge(spec.holds_client_data) if spec.judge else None
+        if spec.judge and judge is None:
+            raise Invalid("no judge is configured for this run; run without it")
+        if judge is not None and (same := [m.name for m in models if m.maker == judge.maker]):
+            raise Invalid(
+                f"the judge ({judge.name}) can't grade {', '.join(same)}: same maker. Leave out "
+                "that model, or run without the judge"
+            )
+        return _Plan(target, models, cases, " + ".join(names), system_prompt, judge)
 
     def _choose_cases(self, ctx: Context, spec: RunSpec) -> tuple[list[TestCase], list[str]]:
         cases: list[TestCase] = []
@@ -140,13 +157,17 @@ class RunService:
             raise Invalid("a client case has the same id as a Trellis case; rename it") from None
         return cases, names
 
-    def _outside(self, spec: RunSpec, plan: _Plan) -> list[str]:
-        """Outside models that would be sent this client's own questions or answers."""
-        names = [m.name for m in plan.models] if spec.client_pack is not None else []
-        judge = self._budgets.judge() if spec.judge else None
-        if judge is not None and (plan.target is not None or spec.client_pack is not None):
-            names.append(judge.name)
-        return names
+    def _refused(self, ctx: Context, spec: RunSpec, plan: _Plan) -> list[str]:
+        """Models of this run whose provider may not see this client's data."""
+        if not spec.holds_client_data:
+            return []
+        allowed = self._allowed(ctx)
+        return [f"{m.name} at {m.provider}" for m in plan.outside if m.provider not in allowed]
+
+    def _allowed(self, ctx: Context) -> frozenset[str]:
+        """What the client allowed, as far as the providers' terms still permit it."""
+        fit = {p.name for p in self._budgets.providers() if p.can_be_allowed}
+        return self._store.allowed_providers(ctx.org_id) & fit
 
     def estimate(self, ctx: Context, spec: RunSpec) -> Estimate:
         """What the run would take. Sends nothing."""
@@ -173,9 +194,7 @@ class RunService:
                 warnings.append(f"{t.name} is a production system: it gets {requests} requests")
             if t.kind in ACTS:
                 warnings.append(f"{t.name} can act: use test accounts, not real customers' data")
-        judge = self._budgets.judge() if spec.judge else None
-        if spec.judge and judge is None:
-            raise Invalid("no judge is configured; run without it")
+        judge = plan.judge
         planned = [(m, requests, "model") for m in plan.models]
         if judge is not None and judged:
             planned.append((judge, judged * subjects, "judge"))
@@ -184,9 +203,12 @@ class RunService:
             skipped := sum(all(g.type == JUDGE for g in c.graders) for c in plan.cases)
         ):
             warnings.append(f"{skipped} cases can only be graded by the judge and will be skipped")
-        if outside := self._outside(spec, plan):
-            what = "questions" if not spec.judge else "questions and answers"
-            warnings.append(f"your {what} will be sent to outside models: {', '.join(outside)}")
+        if spec.holds_client_data and plan.outside:
+            what = "questions" if plan.judge is None else "questions and answers"
+            names = ", ".join(f"{m.name} at {m.provider}" for m in plan.outside)
+            warnings.append(f"your {what} will be sent to outside models: {names}")
+        if refused := self._refused(ctx, spec, plan):
+            warnings.append(f"this run can't start: {NOT_ALLOWED.format(', '.join(refused))}")
         answers = len(plan.cases) * spec.repeats * subjects
         return Estimate(
             cases=len(plan.cases), answers=answers, requests=lines,
@@ -200,12 +222,8 @@ class RunService:
         """Freeze the cases and queue the run."""
         plan = self._plan(ctx, spec)
         self._estimate(ctx, spec, plan)  # the same checks as the estimate the client saw
-        outside = self._outside(spec, plan)
-        if outside and not self._store.org(ctx.org_id).settings.allow_external_models:
-            raise Conflict(
-                f"this run would send your data to outside models ({', '.join(outside)}). Allow "
-                "that in the data settings first, or run without the judge"
-            )
+        if refused := self._refused(ctx, spec, plan):
+            raise Conflict(NOT_ALLOWED.format(", ".join(refused)))
         if spec.client_pack is not None and spec.client_pack.version is None:
             version = self._packs.freeze(ctx, spec.client_pack.pack_id).version
             chosen = spec.client_pack.model_copy(update={"version": version})
@@ -216,13 +234,18 @@ class RunService:
             id=new_id("run"), org_id=ctx.org_id, spec=spec, subjects=subjects,
             pack_name=plan.pack_name, fingerprint=fingerprint(plan.cases), cases=len(plan.cases),
             answers=len(plan.cases) * spec.repeats * len(subjects),
-            system_prompt=plan.system_prompt, created_at=now,
+            system_prompt=plan.system_prompt, judge=plan.judge.name if plan.judge else None,
+            providers=sorted({m.provider for m in plan.outside}), created_at=now,
         )  # fmt: skip
         job = Job(
             id=new_id("job"), org_id=ctx.org_id, run_id=run.id, total=run.answers, created_at=now
         )
         self._store.save_run(run, TestPack(name=plan.pack_name, cases=plan.cases), job)
-        self._audit.record(ctx, "start run", run=run.id, subjects=", ".join(subjects))
+        sent = ", ".join(run.providers) if spec.holds_client_data else ""
+        self._audit.record(
+            ctx, "start run", run=run.id, subjects=", ".join(subjects),
+            client_data_sent_to=sent or "no outside model",
+        )  # fmt: skip
         return self._view(run, job)
 
     def cancel(self, ctx: Context, run_id: str) -> RunView:
@@ -239,6 +262,18 @@ class RunService:
         self._audit.record(ctx, "cancel run", run=run_id)
         return self._view(run, stopped)
 
+    def stop_disallowed(self, ctx: Context) -> list[str]:
+        """Cancel open runs that would send data to a provider that is no longer allowed."""
+        allowed = self._allowed(ctx)
+        stopped = []
+        for run in self._store.runs(ctx.org_id):
+            if not run.refused_providers(allowed):
+                continue
+            if self._store.job(ctx.org_id, run.id).state in OPEN_STATES:
+                self.cancel(ctx, run.id)
+                stopped.append(run.id)
+        return stopped
+
     def resume(self, ctx: Context, run_id: str) -> RunView:
         """Queue a stopped run again. Only what is missing, or ended in an error, is asked."""
         run, job = self._store.run(ctx.org_id, run_id), self._store.job(ctx.org_id, run_id)
@@ -246,6 +281,8 @@ class RunService:
             raise Conflict("this run is complete")
         if run.spec.target_id:
             self._store.target(ctx.org_id, run.spec.target_id)  # it may have been removed
+        if refused := run.refused_providers(self._allowed(ctx)):
+            raise Conflict(NOT_ALLOWED.format(", ".join(refused)))
         queued = job.model_copy(
             update={
                 "state": JobState.QUEUED, "message": "", "resume_at": None, "finished_at": None,

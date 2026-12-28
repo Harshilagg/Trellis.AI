@@ -9,7 +9,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from trellis_core.domain.errors import ConfigError
-from trellis_core.guard.llm_models import LLMRole, ModelsFile
+from trellis_core.guard.llm_models import LLM, LLMRole, ModelsFile
 from trellis_core.targets.cost import Price
 
 DEFAULT_CONFIG_PATH = Path("config.yaml")
@@ -93,8 +93,10 @@ def load_config(path: Path | None = None) -> AppConfig:
         raise ConfigError(f"{chosen}: {exc}") from exc
 
 
-def apply_models_file(config: AppConfig, models: ModelsFile) -> AppConfig:
-    """Targets = the models file's `ranked` models; judge = its `judge` model.
+def apply_models_file(
+    config: AppConfig, models: ModelsFile, judged_by: LLM | None = None
+) -> AppConfig:
+    """Targets = the models file's `ranked` models; judge = judged_by, or its `judge` model.
 
     Nothing else from the file can be a target, so cross-check models can't be ranked by
     accident. Retries stay low: every attempt counts against the free daily caps.
@@ -111,7 +113,7 @@ def apply_models_file(config: AppConfig, models: ModelsFile) -> AppConfig:
             api_key_env=provider.api_key_env,
             params=dict(llm.params),
         )
-    judges = models.by_role(LLMRole.JUDGE)
+    judges = [judged_by] if judged_by else models.by_role(LLMRole.JUDGE)
     judge = None
     if judges:
         llm = judges[0]

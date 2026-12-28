@@ -29,7 +29,7 @@ from trellis_core.guard.llm_guard import (
     provider_keys,
     verify_free,
 )
-from trellis_core.guard.llm_models import LLM, LLMRole
+from trellis_core.guard.llm_models import LLM
 from trellis_core.ports.evaluation import Clock, ProgressListener
 from trellis_core.ports.evaluation import Target as EngineTarget
 from trellis_core.targets.cost import ApproxTokenCounter, PriceTableCostEstimator
@@ -76,7 +76,10 @@ class JobRunner:
         """Work until the job is done, or has to wait."""
         run = self._store.run(job.org_id, job.run_id)
         spec = run.spec
-        judge = self._budget.models.by_role(LLMRole.JUDGE)[0] if spec.judge else None
+        if refused := self._refused(run):
+            why = f"your data may no longer be sent to {', '.join(refused)}"
+            return Ending(JobState.FAILED, f"{why}; see the data settings")
+        judge = self._budget.models.get(run.judge) if run.judge else None
         chosen = [self._budget.models.get(m) for m in spec.models] + ([judge] if judge else [])
         try:
             async with self._engine(run, chosen) as (engine, targets, results):
@@ -115,13 +118,23 @@ class JobRunner:
             append_run_log(self._usage_dir / "runs.jsonl", self._budget)
         return self._finish(outcome, judge)
 
+    def _refused(self, run: Run) -> list[str]:
+        """Checked again here: the client or the config may have changed since the run started."""
+        models = self._budget.models
+        names = [*run.spec.models, *([run.judge] if run.judge else [])]
+        used = sorted({models.get(name).provider for name in names})
+        fit = {n for n in used if models.providers[n].no_training_terms is not None}
+        allowed = self._store.allowed_providers(run.org_id) & fit
+        return run.model_copy(update={"providers": used}).refused_providers(allowed)
+
     @asynccontextmanager
     async def _engine(
         self, run: Run, chosen: Sequence[LLM]
     ) -> AsyncIterator[tuple[EngineContainer, dict[str, EngineTarget], RunStore]]:
         """The engine behind the cost guard, with the client's system if there is one."""
         models = self._budget.models
-        config = apply_models_file(AppConfig(), models)
+        judge = models.get(run.judge) if run.judge else None
+        config = apply_models_file(AppConfig(), models, judge)
         # the judge's notes can quote answers, so they are kept in memory, not in a cache file
         config = config.model_copy(update={"run": RunConfig(cache_path=Path(":memory:"))})
         verified = await verify_free(models, chosen, self._env, self._transport) if chosen else {}
@@ -140,7 +153,7 @@ class JobRunner:
             self._store, run.org_id, target.store_traces if target else True, [key] if key else []
         )
         async with EngineContainer(
-            config, env=self._env, no_judge=not run.spec.judge, clock=self._clock, transport=guard
+            config, env=self._env, no_judge=judge is None, clock=self._clock, transport=guard
         ) as engine:
             if target is None:
                 yield engine, {}, results

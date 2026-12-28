@@ -141,9 +141,10 @@ Short record of choices made while building Trellis Evals, and why.
     to a project in India without touching the services. Nothing from a client goes to `nam5`.
 61. **The API and the worker are separate programs** that share only the store. Closing the browser or
     restarting the API doesn't stop a run.
-62. **Outside models are off by default for client data.** Free tiers may keep what they are sent, which
-    would break the promise that client data is never used for training. The client must switch them
-    on before a judge or a hosted model sees their questions and answers.
+62. **Client data goes to an outside model only if two things hold:** the client allowed that provider, and
+    `config/models.yaml` records terms in which it promises not to train on API data. Gemini's free tier
+    and OpenRouter's free models are refused in code, whatever the config says (user decision,
+    2026-12-29). The API, the worker and the settings each check.
 63. **Confidential Trellis cases are not offered to clients,** and neither are drafts, reference cases or
     cases for sale. Case details show quotes, so a confidential source could leak.
 64. **A run copies its cases when it starts.** Scores stay reproducible and the worker needs no Firestore.
@@ -155,3 +156,8 @@ Short record of choices made while building Trellis Evals, and why.
 68. **"The gap is real" means an exact McNemar test below 5%,** on cases both runs answered. Two pass
     rates with overlapping margins can still differ for real when the same cases changed.
 69. **Request validation errors never repeat the input,** because it may hold a key.
+70. **Runs with client data have their own judge** (`client_judge`, gpt-oss-120b on Groq), because the
+    ranking judge is Gemini. The judge is saved with the run, and never grades a model of its own maker.
+71. **A prompt or context typed in by a client counts as client data,** also on Trellis' own cases.
+72. **Direct MCP connections wait for Phase 4** (user decision, 2026-12-29). Until then an MCP agent is
+    tested through its HTTP chat address.

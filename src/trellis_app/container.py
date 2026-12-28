@@ -78,6 +78,11 @@ class AppContainer:
         """Daily caps as they are now."""
         return Budget(self.models, UsageLedger(self.usage_dir / "requests.jsonl"), run)
 
+    @property
+    def budgets(self) -> ModelBudgets:
+        """What is left of each model's day."""
+        return self._budgets or GuardBudgets(self.budget)
+
     @cached_property
     def audit(self) -> Audit:
         """Audit log."""
@@ -121,7 +126,7 @@ class AppContainer:
             self.store,
             self.packs,
             self._library(),
-            self._budgets or GuardBudgets(self.budget),
+            self.budgets,
             self.audit,
             self.clock,
         )
@@ -134,4 +139,6 @@ class AppContainer:
     @cached_property
     def data(self) -> DataService:
         """Data controls."""
-        return DataService(self.store, self.secrets, self.audit, self.clock)
+        return DataService(
+            self.store, self.secrets, self.budgets, self.runs, self.audit, self.clock
+        )

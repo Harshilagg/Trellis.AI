@@ -29,12 +29,32 @@ older copies, and Trellis can't delete those.
 | Sent | To | When |
 |---|---|---|
 | Test questions | your own system | in every run |
-| Questions, expected answers and your system's answers | a judge model at an outside company | only if you allow outside models **and** switch the judge on |
-| Questions | hosted models at outside companies | only if you allow outside models **and** choose them for a run |
+| Questions, expected answers and your system's answers | the judge model, at a provider you allowed | only if you allow outside processing **and** switch the judge on |
+| Questions, and any prompt or context you add | hosted models, at a provider you allowed | only if you allow outside processing **and** choose them for a run |
 
-**Outside models are off until you allow them.** Trellis uses free services, and their terms may let them
-keep what they are sent or use it to improve their models. Trellis can't prevent that. Leave the setting
-off if your cases or answers are confidential: every check except the judge still works.
+## Outside providers
+
+**"Allow outside model processing" is off until you switch it on,** and then it covers only the providers you
+name. A provider can be named only if its terms say it doesn't train on data sent through its API.
+
+| Provider | Can be allowed? | Why |
+|---|---|---|
+| Groq | **Yes** | Its [Services Agreement](https://console.groq.com/docs/legal/services-agreement), section 4.2: "Groq is not permitted to use Inputs or Outputs for training or fine-tuning any AI Model Services or other models" unless the customer asks for it. Last changed 22 June 2026, read 29 December 2026. |
+| Google Gemini, free tier | **Never** | Free use may be used to improve Google's products |
+| OpenRouter, free models | **Never** | The companies behind free models may log and train on what they are sent |
+
+About Groq, from its [data page](https://console.groq.com/docs/your-data):
+
+- It doesn't keep questions and answers by default. It may log some for up to 30 days to fix faults or look
+  into abuse. The account owner can switch that off with "Zero Data Retention" in Groq's data controls.
+- What it does keep is stored in the **United States**.
+
+The rule is checked when a run starts, again by the program that does the run, and again when you change the
+setting. If you withdraw a provider, open runs that need it are cancelled; a request already on its way can
+still arrive. The audit log shows every change to this setting and, for each run, which providers were sent
+your data.
+
+With the setting off, every check except the judge still works.
 
 Client data is never sent to the database that holds Trellis' own test cases.
 
@@ -49,7 +69,7 @@ Client data is never sent to the database that holds Trellis' own test cases.
 
 - **How long** answers and traces are kept.
 - **Traces:** whether to store them at all, for each system. Without storage they are still graded.
-- **Outside models:** allowed or not.
+- **Outside model processing:** off, or on for the providers you name.
 - **Delete all data:** removes systems, keys, cases, versions, runs, answers, reports and the audit log,
   and overwrites the space they used. Your account, settings and API tokens stay, and so does one log
   entry with the number of items deleted. An automatic test checks that nothing is left in the file.
