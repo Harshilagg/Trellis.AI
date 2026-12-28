@@ -60,11 +60,30 @@ port.
 | Data | Where |
 |---|---|
 | Trellis' own cases, taxonomy and source details | Firestore, region `nam5` (United States) |
-| Restricted cases (from confidential sources) | `~/.trellis/restricted` on one computer; never uploaded |
+| Source documents (PDFs, extracted text) | local only; never in Firestore |
 | Client data, when we have it | **a separate Firebase project in `asia-south1` (Mumbai)** |
 
 **Client data never goes into the `nam5` project.** A Firestore region can't be changed later, so
 the separate project has to exist before the first client record arrives.
+
+```
+cases/{sector}                                        summary: counts by pool, review status, origin
+cases/{sector}/{subsector}/{task}                     the same, plus the task's status
+cases/{sector}/{subsector}/{task}/items/{case_id}     one case
+  .../items/{case_id}/revisions/{content_hash}        its older versions
+taxonomy/{sector}   sources/{source_id}   usage/{date}
+```
+
+- Folder names come only from the taxonomy; the store refuses anything else.
+- All cases are listed with a collection group query on `items`. A case id exists once across all
+  sectors.
+- Moving a case to another task creates it there, copies its revisions and deletes the old
+  documents in one batch.
+
+**Restricted means never public and never sold.** A case from a confidential source has
+`tags.restricted: true`. It is stored with the others, but code refuses to put it in the `public` or
+`for_sale` pool or in a public sample, and limits its quotes to a short excerpt. The source document
+and its details stay off Firestore.
 
 `config/firestore.yaml` names the expected region and the daily caps. `trellis data push` checks
 the region, the edition and the access rules each time. It refuses to write unless the rules are

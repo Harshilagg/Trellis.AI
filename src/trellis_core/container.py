@@ -21,6 +21,7 @@ from trellis_core.engine.caching_judge import CachingJudge
 from trellis_core.engine.calibrate_judge import CalibrateJudge
 from trellis_core.engine.case_executor import CaseExecutor
 from trellis_core.engine.generate_report import GenerateReport
+from trellis_core.engine.regrade_run import RegradeRun
 from trellis_core.engine.run_evaluation import RunEvaluation
 from trellis_core.engine.validate_pack import ValidatePack
 from trellis_core.graders import BUILTIN_GRADERS, LLM_JUDGE
@@ -174,6 +175,10 @@ class EngineContainer:
             concurrency=concurrency or self.config.run.concurrency,
             judge_identity=judge.identity if judge else None,
         )
+
+    def regrade_run(self, base_dir: Path | None = None) -> RegradeRun:
+        """RegradeRun over stored results; needs no target."""
+        return RegradeRun(self.validate_pack(), self.result_store(base_dir))
 
     def generate_report(self, base_dir: Path | None = None) -> GenerateReport:
         """GenerateReport wired with every built-in reporter."""

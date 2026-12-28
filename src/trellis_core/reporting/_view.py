@@ -46,6 +46,23 @@ def pct_ci(stats: Stats | None) -> str:
     return f"{stats.pass_rate:.1%} (95% CI {ci(stats)})"
 
 
+def split_unanswered(report: RunReport) -> tuple[RunReport, list[tuple[str, str]]]:
+    """Take out targets that never answered: 0% would read as a score, not an outage.
+
+    Returns the report without them, and (target, what happened) for each.
+    """
+    out = [t for t in report.summary.targets if t.overall.unanswered]
+    names = {t.target for t in out}
+    notes = [
+        (t.target, f"all {t.overall.errors} requests failed" if t.overall.errors else "not run yet")
+        for t in out
+    ]
+    kept = [t for t in report.summary.targets if t.target not in names]
+    summary = report.summary.model_copy(update={"targets": kept})
+    results = [r for r in report.results if r.target not in names]
+    return report.model_copy(update={"summary": summary, "results": results}), notes
+
+
 def counts(stats: Stats) -> str:
     """'12/20' style passed/decided count."""
     return f"{stats.passed}/{stats.decided}"

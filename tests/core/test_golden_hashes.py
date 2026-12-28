@@ -9,7 +9,8 @@ from trellis_core.domain.hashing import judge_cache_key
 from trellis_core.domain.results import JudgeIdentity, JudgeRequest
 from trellis_data.quality.crosscheck import fingerprint, graders_hash
 
-SAMPLE = Path(__file__).parents[2] / "packs" / "bfsi_india_v0_public_sample.jsonl"
+# A frozen copy of 30 public cases. Never regenerate it: editing real cases must not change this.
+SAMPLE = Path(__file__).parents[1] / "fixtures" / "golden_hash_cases.jsonl"
 
 
 def _cases() -> list[TestCase]:

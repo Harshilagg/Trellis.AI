@@ -25,10 +25,12 @@ class HtmlReporter:
 
     def render(self, report: RunReport) -> RenderedReport:
         """Return report.html content."""
+        report, unanswered = _view.split_unanswered(report)
         template = self._env.get_template("report.html")
         content = template.render(
             report=report,
             manifest=report.manifest,
+            unanswered=unanswered,
             targets=report.summary.targets,
             categories=_view.categories(report),
             category_stats=_view.category_stats,

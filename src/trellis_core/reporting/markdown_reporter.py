@@ -13,6 +13,7 @@ from trellis_core.reporting._view import (
     failures,
     ms,
     pct,
+    split_unanswered,
     usd,
 )
 
@@ -35,7 +36,12 @@ class MarkdownReporter:
 
     def render(self, report: RunReport) -> RenderedReport:
         """Return report.md content."""
-        lines = self._header(report) + self._targets(report) + self._categories(report)
+        report, unanswered = split_unanswered(report)
+        lines = self._header(report)
+        for name, what in unanswered:
+            lines += [f"- **{name}: no result** ({what})"]
+        lines += ["", *self._targets(report)]
+        lines += self._categories(report)
         lines += self._breakdowns(report) + self._failures(report)
         return RenderedReport(filename=REPORT_FILE, content="\n".join(lines) + "\n")
 
@@ -56,8 +62,8 @@ class MarkdownReporter:
         lines = [
             "## Targets",
             "",
-            "| Target | Pass rate | 95% CI | Passed | Failed | Errors | Skipped | p50 | p95 "
-            "| Cost / 1k req | Consistency |",
+            "| Target | Pass rate | Margin of error (95% CI) | Passed | Failed | Errors "
+            "| Skipped | p50 | p95 | Cost / 1k req | Consistency |",
             "|---|---|---|---|---|---|---|---|---|---|---|",
         ]
         for t in report.summary.targets:

@@ -1,5 +1,12 @@
 """CaseRepository on Firestore, with a daily budget shared by everyone using the project.
 
+    cases/{sector}                                               summary of the sector
+    cases/{sector}/{subsector}/{task}                            summary of the task
+    cases/{sector}/{subsector}/{task}/items/{case_id}            one case
+    cases/{sector}/{subsector}/{task}/items/{case_id}/revisions/{content_hash}   old versions
+
+Folder names come only from the taxonomy. A case id exists once across all sectors.
+
 Every write batch also adds to `usage/{date}` (date in US Pacific time, when Google resets the
 free quota), so the count and the work are saved together or not at all.
 """
@@ -7,7 +14,9 @@ free quota), so the count and the work are saved together or not at all.
 from __future__ import annotations
 
 import json
+from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -23,9 +32,10 @@ from google.cloud import firestore
 
 from trellis_data.config.yaml_taxonomy import FirestoreConfig
 from trellis_data.domain.errors import ConflictError, StorageCapReached, StorageError
-from trellis_data.domain.tags import StoredCase
+from trellis_data.domain.tags import CaseTags, StoredCase, Taxonomy
 
 CASES = "cases"
+ITEMS = "items"
 REVISIONS = "revisions"
 USAGE = "usage"
 CASES_PER_BATCH = 100
@@ -39,17 +49,21 @@ def _now() -> datetime:
 
 
 class FirestoreBudget:
-    """Counts reads and writes against the daily caps before they happen."""
+    """Counts reads, writes and deletes against the daily caps before they happen."""
 
     def __init__(
         self, client: Any, config: FirestoreConfig, now: Callable[[], datetime] = _now
     ) -> None:
         self._client = client
-        self._caps = {"reads": config.max_reads_per_day, "writes": config.max_writes_per_day}
+        self._caps = {
+            "reads": config.max_reads_per_day,
+            "writes": config.max_writes_per_day,
+            "deletes": config.max_deletes_per_day,
+        }
         self._now = now
         self._day = ""
-        self._used = {"reads": 0, "writes": 0}
-        self._unsaved = {"reads": 0, "writes": 0}
+        self._used = {k: 0 for k in self._caps}
+        self._unsaved = {k: 0 for k in self._caps}
 
     def _ref(self) -> Any:
         """Today's counter document; loads it when the day changes."""
@@ -68,7 +82,7 @@ class FirestoreBudget:
         self._unsaved[kind] += count
 
     def left(self) -> dict[str, int]:
-        """Reads and writes still allowed today."""
+        """Operations still allowed today."""
         self._ref()
         return {k: max(0, cap - self._used[k]) for k, cap in self._caps.items()}
 
@@ -110,56 +124,158 @@ def check_storable(doc_id: str, data: Mapping[str, Any]) -> None:
 
 
 def to_document(case: StoredCase) -> dict[str, Any]:
-    """The JSON body of cases/{id} (without the server timestamp)."""
+    """The JSON body of one case (without the server timestamp)."""
     data = case.model_dump(mode="json")
     data |= {"content_hash": case.content_hash, "record_hash": case.record_hash}
     check_storable(case.id, data)
     return data
 
 
-class FirestoreStore:
-    """cases/{id}, with replaced versions kept in cases/{id}/revisions/{content_hash}."""
+@dataclass(frozen=True)
+class Located:
+    """Where a stored case is, without its content."""
 
-    def __init__(self, client: Any, budget: FirestoreBudget) -> None:
+    path: str
+    record_hash: str
+    tags: CaseTags
+
+
+def case_path(case: StoredCase) -> str:
+    """The document path of a case: its home in the taxonomy."""
+    t = case.tags
+    return "/".join((CASES, t.sector, t.subsector, t.task, ITEMS, case.id))
+
+
+def _counts(tags: Sequence[CaseTags]) -> dict[str, Any]:
+    return {
+        "cases": len(tags),
+        "by_pool": dict(Counter(t.pool.value for t in tags)),
+        "by_review_status": dict(Counter(t.review_status.value for t in tags)),
+        "by_origin": dict(Counter(t.origin.value for t in tags)),
+        "restricted": sum(t.restricted for t in tags),
+    }
+
+
+def summaries(taxonomy: Taxonomy, tags: Sequence[CaseTags]) -> dict[str, dict[str, Any]]:
+    """Document path -> summary, for every sector and every task (empty ones too)."""
+    out: dict[str, dict[str, Any]] = {}
+    for sector in taxonomy.sectors.values():
+        mine = [t for t in tags if t.sector == sector.sector]
+        out[f"{CASES}/{sector.sector}"] = {
+            "title": sector.title,
+            "subsectors": {
+                name: {
+                    "title": sub.title,
+                    "status": sub.status,
+                    "cases": sum(t.subsector == name for t in mine),
+                }
+                for name, sub in sector.subsectors.items()
+            },
+            **_counts(mine),
+        }
+        for name, sub in sector.subsectors.items():
+            for task in sub.tasks:
+                here = [t for t in mine if (t.subsector, t.task) == (name, task)]
+                out[f"{CASES}/{sector.sector}/{name}/{task}"] = {
+                    "status": sub.status,
+                    **_counts(here),
+                }
+    return out
+
+
+class FirestoreStore:
+    """Cases in taxonomy folders; see the layout at the top of this file."""
+
+    def __init__(self, client: Any, budget: FirestoreBudget, taxonomy: Taxonomy) -> None:
         self._client = client
         self._budget = budget
+        self._taxonomy = taxonomy
+
+    # ------------------------------------------------------------ reading
+
+    def _locate(self) -> dict[str, Located]:
+        """Every stored case by id (one read each, but little data)."""
+        found: dict[str, Located] = {}
+        rows = self._stream(self._client.collection_group(ITEMS).select(["record_hash", "tags"]))
+        for row in rows:
+            path, data = row.reference.path, row.to_dict() or {}
+            if row.id in found:
+                raise StorageError(f"{row.id} is stored twice: {found[row.id].path} and {path}")
+            try:
+                tags = CaseTags.model_validate(data["tags"])
+                found[row.id] = Located(path, str(data["record_hash"]), tags)
+            except (KeyError, ValueError) as exc:
+                raise StorageError(f"{path}: stored case is not valid") from exc
+        return found
 
     def get(self, ids: Collection[str]) -> dict[str, StoredCase]:
         """The cases that exist among these ids."""
-        refs = [self._client.collection(CASES).document(i) for i in ids]
+        where = self._locate()
+        refs = [self._client.document(where[i].path) for i in ids if i in where]
         self._budget.spend("reads", len(refs))
         return {c.id: c for c in map(self._parse, self._existing(refs))}
 
     def query(self, sector: str | None = None, pool: str | None = None) -> list[StoredCase]:
         """Cases matching every given filter, ordered by id."""
-        found: Any = self._client.collection(CASES)
-        for name, value in (("sector", sector), ("pool", pool)):
-            if value is not None:
-                found = found.where(filter=firestore.FieldFilter(f"tags.{name}", "==", value))
-        return sorted(map(self._parse, self._stream(found)), key=lambda c: c.id)
+        if sector is None and pool is None:
+            rows = self._stream(self._client.collection_group(ITEMS))
+        else:
+            # Task by task: filtering a collection group would need an extra index.
+            rows = []
+            for name, tree in self._taxonomy.sectors.items():
+                if sector not in (None, name):
+                    continue
+                for subsector, branch in tree.subsectors.items():
+                    for task in branch.tasks:
+                        path = f"{CASES}/{name}/{subsector}/{task}"
+                        items = self._client.document(path).collection(ITEMS)
+                        if pool is not None:
+                            only = firestore.FieldFilter("tags.pool", "==", pool)
+                            items = items.where(filter=only)
+                        rows += self._stream(items)
+        return sorted(map(self._parse, rows), key=lambda c: c.id)
 
     def record_hashes(self) -> dict[str, str]:
-        """Case id -> record hash (one read per case, but little data)."""
-        rows = self._stream(self._client.collection(CASES).select(["record_hash"]))
-        return {r.id: str((r.to_dict() or {}).get("record_hash", "")) for r in rows}
+        """Case id -> record hash."""
+        return {i: found.record_hash for i, found in self._locate().items()}
+
+    # ------------------------------------------------------------ writing
 
     def upsert_many(self, cases: Sequence[StoredCase], seen: Mapping[str, str]) -> None:
-        """Save cases in batches; a batch is saved whole or not at all (see the port)."""
-        for case in cases:
-            if case.tags.restricted:
-                raise StorageError(f"{case.id} is restricted and must never leave this computer")
+        """Save cases in batches; a batch is saved whole or not at all (see the port).
+
+        A case whose home changed is moved with its revisions in the same batch.
+        """
+        self._check_homes(cases)
         documents = {c.id: to_document(c) for c in cases}
+        where = self._locate()
         for start in range(0, len(cases), CASES_PER_BATCH):
-            self._write(cases[start : start + CASES_PER_BATCH], documents, seen)
+            self._write(cases[start : start + CASES_PER_BATCH], documents, seen, where)
+
+    def _check_homes(self, cases: Sequence[StoredCase]) -> None:
+        problems = [f"{c.id}: {p}" for c in cases for p in self._taxonomy.check(c.tags)]
+        if problems:
+            raise StorageError("not in the taxonomy: " + "; ".join(problems[:10]))
+        repeated = [i for i, n in Counter(c.id for c in cases).items() if n > 1]
+        if repeated:
+            raise StorageError(f"case ids used twice: {', '.join(repeated[:10])}")
 
     def put_documents(self, collection: str, documents: Mapping[str, Mapping[str, Any]]) -> None:
         """Replace small reference documents (taxonomy, sources)."""
-        for doc_id, data in documents.items():
-            check_storable(doc_id, data)
+        self._replace({f"{collection}/{k}": v for k, v in documents.items()})
+
+    def write_summaries(self) -> None:
+        """Recount every sector and task from what is stored."""
+        tags = [found.tags for found in self._locate().values()]
+        self._replace(summaries(self._taxonomy, tags))
+
+    def _replace(self, documents: Mapping[str, Mapping[str, Any]]) -> None:
+        for path, data in documents.items():
+            check_storable(path, data)
         batch = self._client.batch()
         self._budget.spend("writes", len(documents))
-        for doc_id, data in documents.items():
-            batch.set(self._client.collection(collection).document(doc_id), dict(data))
+        for path, data in documents.items():
+            batch.set(self._client.document(path), dict(data))
         self._commit(batch)
 
     def _write(
@@ -167,18 +283,19 @@ class FirestoreStore:
         cases: Sequence[StoredCase],
         documents: Mapping[str, dict[str, Any]],
         seen: Mapping[str, str],
+        where: Mapping[str, Located],
     ) -> None:
-        refs = {c.id: self._client.collection(CASES).document(c.id) for c in cases}
-        self._budget.spend("reads", len(refs))
-        current = {s.id: s for s in self._existing(list(refs.values()))}
+        old_refs = [self._client.document(where[c.id].path) for c in cases if c.id in where]
+        self._budget.spend("reads", len(old_refs))
+        current = {s.id: s for s in self._existing(old_refs)}
         batch = self._client.batch()
-        writes = 0
+        writes = deletes = 0
         for case in cases:
             snapshot = current.get(case.id)
             old = (snapshot.to_dict() or {}) if snapshot is not None else None
             if (old.get("record_hash") if old is not None else None) != seen.get(case.id):
                 raise ConflictError(f"{case.id} changed since it was read; read it again")
-            ref = refs[case.id]
+            ref = self._client.document(case_path(case))
             data = {**documents[case.id], "updated_at": firestore.SERVER_TIMESTAMP}
             writes += 1
             if snapshot is None or old is None:
@@ -188,9 +305,100 @@ class FirestoreStore:
                 batch.set(ref.collection(REVISIONS).document(old["content_hash"]), old)
                 writes += 1
             unchanged = self._client.write_option(last_update_time=snapshot.update_time)
-            batch.update(ref, data, option=unchanged)
+            if snapshot.reference.path == ref.path:
+                batch.update(ref, data, option=unchanged)
+                continue
+            batch.create(ref, data)
+            for revision in self._stream(snapshot.reference.collection(REVISIONS)):
+                batch.set(ref.collection(REVISIONS).document(revision.id), revision.to_dict())
+                batch.delete(revision.reference)
+                writes += 1
+                deletes += 1
+            batch.delete(snapshot.reference, option=unchanged)
+            deletes += 1
         self._budget.spend("writes", writes)
+        self._budget.spend("deletes", deletes)
         self._commit(batch)
+
+    # ------------------------------------------------------------ first layout (cases/{case_id})
+
+    def _flat(self) -> list[Any]:
+        """Old case documents. Sector summaries share the collection but have no hash."""
+        rows = self._stream(self._client.collection(CASES))
+        return [r for r in rows if "record_hash" in (r.to_dict() or {})]
+
+    def flat_cases(self) -> list[StoredCase]:
+        """Cases still in the first layout."""
+        return [self._parse(r) for r in self._flat()]
+
+    def _flat_revisions(self) -> dict[str, list[Any]]:
+        found: dict[str, list[Any]] = {}
+        for row in self._stream(self._client.collection_group(REVISIONS)):
+            parts = row.reference.path.split("/")
+            if len(parts) == 4:  # cases/{id}/revisions/{hash}
+                found.setdefault(parts[1], []).append(row)
+        return found
+
+    def copy_flat(self) -> None:
+        """Copy the first layout into task folders. Copies already made are left alone."""
+        flat, where = self._flat(), self._locate()
+        cases = [self._parse(r) for r in flat]
+        self._check_homes(cases)
+        for case in cases:
+            if case.id in where and where[case.id] != self._expected(case):
+                raise ConflictError(f"{case.id} differs between the old and the new layout")
+        revisions = self._flat_revisions()
+        todo = [(c, r) for c, r in zip(cases, flat, strict=True) if c.id not in where]
+        for start in range(0, len(todo), CASES_PER_BATCH):
+            batch = self._client.batch()
+            writes = 0
+            for case, row in todo[start : start + CASES_PER_BATCH]:
+                ref = self._client.document(case_path(case))
+                batch.create(ref, row.to_dict())
+                old = revisions.get(case.id, [])
+                for revision in old:
+                    target = ref.collection(REVISIONS).document(revision.id)
+                    batch.set(target, revision.to_dict())
+                writes += 1 + len(old)
+            self._budget.spend("writes", writes)
+            self._commit(batch)
+
+    @staticmethod
+    def _expected(case: StoredCase) -> Located:
+        return Located(case_path(case), case.record_hash, case.tags)
+
+    def delete_flat(self) -> None:
+        """Read every copy back in full, compare, and only then delete the old documents."""
+        flat = self._flat()
+        copies = {r.id: r for r in self._stream(self._client.collection_group(ITEMS))}
+        old_revisions = self._flat_revisions()
+        new_revisions = {
+            r.reference.path: r.to_dict()
+            for r in self._stream(self._client.collection_group(REVISIONS))
+        }
+        for row in flat:
+            case, copy = self._parse(row), copies.get(row.id)
+            same = copy is not None and copy.to_dict() == row.to_dict()
+            if copy is None or not same or copy.reference.path != case_path(case):
+                raise StorageError(f"{row.id}: the copy is missing or different; nothing deleted")
+            for old in old_revisions.get(row.id, []):
+                path = f"{case_path(case)}/{REVISIONS}/{old.id}"
+                if new_revisions.get(path) != old.to_dict():
+                    raise StorageError(f"{row.id}: a revision wasn't copied; nothing deleted")
+        for start in range(0, len(flat), CASES_PER_BATCH):
+            batch = self._client.batch()
+            deletes = 0
+            for row in flat[start : start + CASES_PER_BATCH]:
+                for old in old_revisions.get(row.id, []):
+                    batch.delete(old.reference)
+                    deletes += 1
+                unchanged = self._client.write_option(last_update_time=row.update_time)
+                batch.delete(row.reference, option=unchanged)
+                deletes += 1
+            self._budget.spend("deletes", deletes)
+            self._commit(batch)
+
+    # ------------------------------------------------------------ helpers
 
     def _commit(self, batch: Any) -> None:
         self._budget.save_with(batch)

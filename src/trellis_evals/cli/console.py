@@ -73,8 +73,8 @@ def summary_table(summary: RunSummary) -> Table:
         o = t.overall
         table.add_row(
             t.target,
-            pct(o.pass_rate),
-            _ci(o),
+            "no result" if o.unanswered else pct(o.pass_rate),
+            pct(None) if o.unanswered else _ci(o),
             str(o.passed),
             str(o.failed),
             str(o.errors),

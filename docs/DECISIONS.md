@@ -74,6 +74,20 @@ Short record of choices made while building Trellis Evals, and why.
     is what packs will pin. `record_hash` covers everything, and tells a push what changed.
 32. **`trellis data push` is a dry run unless given `--yes`,** and refuses to write if the
     database has the wrong region or edition, or if its access rules aren't confirmed deny-all.
-33. **Restricted cases and the details of their source are never uploaded.** `FirestoreStore`
-    refuses them itself, so no command can get this wrong.
+33. **Restricted means never public or sold,** not "never uploaded" (changed on 28 Dec 2026).
+    Restricted cases sit in Firestore with the others; their source document doesn't.
 34. **`risk_level` starts as `unrated`.** A reviewer sets it; Trellis doesn't guess it.
+35. **Cases are filed by taxonomy:** `cases/{sector}/{subsector}/{task}/items/{case_id}`, with
+    summaries on the sector and task documents. A filtered query goes task by task, because
+    filtering a collection group would need an extra index.
+36. **The layout migration deletes nothing** until every copy has been read back and compared.
+37. **Hash tests use a frozen copy of 30 public cases** (`tests/fixtures/golden_hash_cases.jsonl`),
+    so editing a real case doesn't look like a hashing bug.
+38. **A missing judge verdict is never a pass.** If a required judge call failed and nothing else
+    failed the case, it is "skipped" until regraded. (Runs with no judge at all still score on
+    their code graders, as in 4.)
+39. **Reports leave out a target that never answered** and say so. When every request failed, 0%
+    would read as a score. A target that answered some cases still has its errors counted as
+    failures, as in 3.
+40. **`trellis evals regrade` appends new grades to a run** and never calls the tested model, so a
+    corrected grader doesn't cost quota and the earlier grades stay on file.

@@ -30,13 +30,20 @@ from trellis_data.config.yaml_taxonomy import (
     load_taxonomy,
 )
 from trellis_data.domain.errors import DomainConfigError
+from trellis_data.domain.models import CONFIDENTIAL
 from trellis_data.domain.tags import StoredCase, Taxonomy, tag_cases
 from trellis_data.drafting.adapters.guidance import load_prompt, render_guidance
 from trellis_data.drafting.adapters.manual import ManualDrafter
 from trellis_data.drafting.check_drafts import CheckDrafts
 from trellis_data.drafting.draft_cases import DraftCases
 from trellis_data.packs.build_packs import CASE_LICENCE, BuildPublicSample
-from trellis_data.ports import CaseDrafter, CaseGrader, ChatModel, PublicDatasetSource
+from trellis_data.ports import (
+    CaseDrafter,
+    CaseGrader,
+    ChatModel,
+    PublicDatasetSource,
+    SharedCaseRepository,
+)
 from trellis_data.quality.adapters.crosscheck_store import JsonlCrossCheckStore
 from trellis_data.quality.adapters.csv_review import CsvReviewSheet
 from trellis_data.quality.adapters.groq_chat import OpenAICompatChat
@@ -60,11 +67,8 @@ from trellis_data.storage.jsonl_store import (
     JsonlSectionStore,
     read_jsonl,
 )
-from trellis_data.storage.local_store import LocalJsonStore
-from trellis_data.sync.push_cases import PushCases
 
 PROMPT_VERSION = "v1"
-CONFIDENTIAL = "confidential_source"
 CROSS_CHECK_SEED = 20261223
 JudgingGraderFactory = Callable[[ChatModel], CaseGrader]
 
@@ -371,13 +375,13 @@ class DataContainer:
             },
         }
 
-    def push_cases(self) -> tuple[PushCases, DatabaseFacts]:
-        """Push use case, with the facts to check before writing."""
+    def shared_store(self) -> tuple[SharedCaseRepository, DatabaseFacts]:
+        """The Firestore store, with the facts to check before writing."""
         client, facts = open_firestore(self.runtime.firestore_credentials, self.paths.root)
         from trellis_data.storage.firestore_store import FirestoreBudget, FirestoreStore
 
-        shared = FirestoreStore(client, FirestoreBudget(client, self.firestore_config))
-        return PushCases(shared, LocalJsonStore(self.runtime.home / "restricted")), facts
+        budget = FirestoreBudget(client, self.firestore_config)
+        return FirestoreStore(client, budget, self.taxonomy), facts
 
     def guidance(self, domain: str) -> str:
         """Drafting guidance (generic prompt + this domain's rules and targets)."""

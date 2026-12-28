@@ -1,4 +1,4 @@
-"""Use case: push tagged cases to the shared store; keep restricted ones on this computer."""
+"""Use case: push tagged cases to the shared store."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from typing import Any
 
 from trellis_data.domain.errors import StorageError
 from trellis_data.domain.tags import StoredCase
-from trellis_data.ports import CaseRepository, SharedCaseRepository
+from trellis_data.ports import SharedCaseRepository
 
 
 @dataclass(frozen=True)
@@ -18,14 +18,14 @@ class PushPlan:
     create: list[StoredCase]
     update: list[StoredCase]
     unchanged: int
-    restricted: list[StoredCase]  # saved locally, never uploaded
     remote_only: list[str]  # in the shared store but not here; never deleted
+    old_layout: int  # cases that must be migrated before anything is pushed
     seen: Mapping[str, str]
     documents: Mapping[str, Mapping[str, Mapping[str, Any]]]  # collection -> id -> data
 
     @property
     def max_writes(self) -> int:
-        """Upper bound: an update may also save the old version. Counters are extra."""
+        """Upper bound: an update may also save the old version."""
         extra = sum(len(d) for d in self.documents.values())
         return len(self.create) + 2 * len(self.update) + extra
 
@@ -33,38 +33,33 @@ class PushPlan:
 class PushCases:
     """Plan first, then apply exactly that plan."""
 
-    def __init__(self, shared: SharedCaseRepository, restricted: CaseRepository) -> None:
+    def __init__(self, shared: SharedCaseRepository) -> None:
         self._shared = shared
-        self._restricted = restricted
 
     def plan(
         self,
         cases: Sequence[StoredCase],
         documents: Mapping[str, Mapping[str, Mapping[str, Any]]],
     ) -> PushPlan:
-        """Compare the cases with what is stored (reads only)."""
-        seen = self._shared.record_hashes()
-        open_cases = [c for c in cases if not c.tags.restricted]
-        leaked = [c.id for c in cases if c.tags.restricted and c.id in seen]
-        if leaked:
-            raise StorageError(f"restricted cases found in the shared store: {', '.join(leaked)}")
-        changed = [c for c in open_cases if seen.get(c.id) != c.record_hash]
+        """Compare the cases with what is stored, in either layout (reads only)."""
+        flat = {c.id: c.record_hash for c in self._shared.flat_cases()}
+        seen = {**flat, **self._shared.record_hashes()}
+        changed = [c for c in cases if seen.get(c.id) != c.record_hash]
         return PushPlan(
             create=[c for c in changed if c.id not in seen],
             update=[c for c in changed if c.id in seen],
-            unchanged=len(open_cases) - len(changed),
-            restricted=[c for c in cases if c.tags.restricted],
+            unchanged=len(cases) - len(changed),
             remote_only=sorted(set(seen) - {c.id for c in cases}),
+            old_layout=len(flat),
             seen=seen,
             documents=documents,
         )
 
     def apply(self, plan: PushPlan) -> None:
         """Write the plan. Stopping halfway is safe: run the push again to finish."""
-        local = self._restricted.record_hashes()
-        new = [c for c in plan.restricted if local.get(c.id) != c.record_hash]
-        if new:
-            self._restricted.upsert_many(new, local)
+        if plan.old_layout:
+            raise StorageError("run `trellis data migrate-layout` before pushing")
         for collection, documents in plan.documents.items():
             self._shared.put_documents(collection, documents)
         self._shared.upsert_many([*plan.create, *plan.update], plan.seen)
+        self._shared.write_summaries()

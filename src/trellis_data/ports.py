@@ -203,3 +203,19 @@ class SharedCaseRepository(CaseRepository, Protocol):
     def put_documents(self, collection: str, documents: Mapping[str, Mapping[str, Any]]) -> None:
         """Replace small reference documents."""
         ...
+
+    def write_summaries(self) -> None:
+        """Recount the summaries kept beside the cases."""
+        ...
+
+    def flat_cases(self) -> list[StoredCase]:
+        """Cases still in the first layout, cases/{case_id}."""
+        ...
+
+    def copy_flat(self) -> None:
+        """Copy cases of the first layout, with their revisions, into their task folders."""
+        ...
+
+    def delete_flat(self) -> None:
+        """Delete the first layout, but only cases whose copy is identical."""
+        ...

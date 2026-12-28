@@ -7,7 +7,13 @@ import logging
 from pydantic import Field
 
 from trellis_core.domain.errors import JudgeError
-from trellis_core.domain.results import GradeResult, GraderSpec, JudgeRequest, TestCase
+from trellis_core.domain.results import (
+    JUDGE_ERROR_PREFIX,
+    GradeResult,
+    GraderSpec,
+    JudgeRequest,
+    TestCase,
+)
 from trellis_core.graders._params import GraderParams, parse_params
 from trellis_core.ports.evaluation import GraderFactory, Judge
 
@@ -39,7 +45,7 @@ class LlmJudgeGrader:
             )
         except JudgeError as exc:
             logger.warning("judge failed for case %s: %s", case.id, exc)
-            return GradeResult.skip(f"judge error: {exc}")
+            return GradeResult.skip(f"{JUDGE_ERROR_PREFIX}: {exc}")
 
 
 def llm_judge_factory(judge: Judge | None) -> GraderFactory:

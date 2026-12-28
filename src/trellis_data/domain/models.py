@@ -12,6 +12,7 @@ from pydantic import Field, field_validator, model_validator
 from trellis_core.domain.cases import Frozen, GraderSpec
 
 LLM_JUDGE = "llm_judge"
+CONFIDENTIAL = "confidential_source"  # document flag: its cases are restricted
 
 
 def _section_ids(value: Any) -> Any:

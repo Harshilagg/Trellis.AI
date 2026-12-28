@@ -10,11 +10,12 @@ from trellis_evals.cli.main import app as evals_app
 
 runner = CliRunner()
 COMMANDS = ["validate", "run", "report", "compare", "calibrate", "import"]
+NEW_ONLY = {"regrade"}  # added after the rename, so it has no old name
 
 
 def test_every_evals_command_is_covered() -> None:
     names = {c.name or getattr(c.callback, "__name__", "") for c in evals_app.registered_commands}
-    assert names == set(COMMANDS)
+    assert names == set(COMMANDS) | NEW_ONLY
 
 
 @pytest.mark.parametrize("command", COMMANDS)

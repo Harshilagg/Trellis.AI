@@ -50,17 +50,9 @@ class _Job:
     repeat: int
 
 
-JUDGE_ERROR_PREFIX = "judge error"
-
-
 def is_done(result: CaseResult) -> bool:
     """Finished for resume: answered, and no judge call failed (those are redone)."""
-    if result.error is not None:
-        return False
-    return not any(
-        g.result.passed is None and g.result.reason.startswith(JUDGE_ERROR_PREFIX)
-        for g in result.grades
-    )
+    return result.error is None and not result.awaiting_judge
 
 
 def plan_jobs(

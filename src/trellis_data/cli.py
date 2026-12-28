@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import csv
-from collections import Counter
+from collections.abc import Sequence
 from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
@@ -11,6 +11,7 @@ from typing import Annotated
 
 import typer
 from rich.table import Table
+from rich.tree import Tree
 
 from trellis_core.cli.common import (
     ENV_FILE,
@@ -21,14 +22,18 @@ from trellis_core.cli.common import (
 )
 from trellis_core.domain.cases import TestCase
 from trellis_core.guard.llm_guard import append_run_log, check_env_file
+from trellis_data.config.yaml_taxonomy import FirestoreConfig
 from trellis_data.container import DataContainer, DataPaths, JudgingGraderFactory
 from trellis_data.domain.errors import StorageError
+from trellis_data.domain.tags import StoredCase, Taxonomy
 from trellis_data.packs.build_packs import describe
 from trellis_data.ports import CaseGrader
 from trellis_data.quality.crosscheck import CrossCheckSummary, Flag
+from trellis_data.storage.firestore_setup import DatabaseFacts
 from trellis_data.storage.jsonl_store import read_jsonl, write_jsonl
 from trellis_data.sync.catalogue import catalogue as catalogue_rows
-from trellis_data.sync.push_cases import PushPlan
+from trellis_data.sync.migrate_layout import MigrateLayout
+from trellis_data.sync.push_cases import PushCases, PushPlan
 
 app = typer.Typer(help="Build verified eval packs from source documents.", no_args_is_help=True)
 
@@ -383,6 +388,71 @@ def catalogue(
 COUNTS = ("cases", "scorable", "public", "restricted")
 
 
+def _blocked(facts: DatabaseFacts, config: FirestoreConfig) -> bool:
+    """Print what Google reports about the database; True if writing is unsafe."""
+    console.print(
+        f"Database: {facts.location or 'unknown region'}, {facts.edition or 'unknown edition'}"
+    )
+    for name in facts.unknown():
+        console.print(f"[yellow]could not check: {name}[/]")
+    problems = facts.problems(config)
+    for problem in problems:
+        console.print(f"[red]blocked:[/] {problem}")
+    return bool(problems)
+
+
+def _case_tree(cases: Sequence[StoredCase], taxonomy: Taxonomy) -> Tree:
+    """The Firestore folders with their case counts."""
+    rows = catalogue_rows(cases, taxonomy)
+    tree = Tree(f"cases ({len(cases)})")
+    for sector in dict.fromkeys(r.sector for r in rows):
+        in_sector = [r for r in rows if r.sector == sector]
+        top = tree.add(f"{sector} ({sum(r.cases for r in in_sector)})")
+        for name in dict.fromkeys(r.subsector for r in in_sector):
+            tasks = [r for r in in_sector if r.subsector == name]
+            later = ", later" if tasks[0].status == "later" else ""
+            branch = top.add(f"{name} ({sum(r.cases for r in tasks)}{later})")
+            for r in tasks:
+                if r.cases:
+                    extra = [f"{r.public} public"] if r.public else []
+                    extra += [f"{r.restricted} restricted"] if r.restricted else []
+                    branch.add(f"{r.task}/items: {r.cases}" + "".join(f", {e}" for e in extra))
+            empty = [r.task for r in tasks if not r.cases]
+            if empty:
+                branch.add(f"[dim]no cases: {', '.join(empty)}[/]")
+    return tree
+
+
+@app.command("migrate-layout")
+@handle_errors
+def migrate_layout(
+    root: RootOpt = Path("."),
+    yes: Annotated[
+        bool, typer.Option("--yes", help="Copy, verify and delete (default: only show).")
+    ] = False,
+) -> None:
+    """Move cases from cases/{case_id} into their sector/subsector/task folders."""
+    check_env_file(ENV_FILE)
+    container = _container(root)
+    store, facts = container.shared_store()
+    migration = MigrateLayout(store)
+    plan = migration.plan()
+    console.print(_case_tree(plan.after, container.taxonomy))
+    console.print(
+        f"{len(plan.flat)} cases to move, {plan.already_moved} already in their folders.\n"
+        "Order: copy, read every copy back and compare, write the summaries, delete the old "
+        "documents. If a copy differs, nothing is deleted."
+    )
+    blocked = _blocked(facts, container.firestore_config)
+    if not yes:
+        console.print("Dry run: nothing written. Add --yes to migrate.")
+        return
+    if blocked:
+        raise StorageError("migration refused; fix the blocked items above first")
+    migration.apply()
+    console.print(f"[green]moved {len(plan.flat)} cases[/]")
+
+
 @app.command()
 @handle_errors
 def push(
@@ -392,52 +462,42 @@ def push(
         bool, typer.Option("--yes", help="Write to Firestore (default: only show the plan).")
     ] = False,
 ) -> None:
-    """Push tagged cases to Firestore. Restricted cases stay in ~/.trellis/restricted."""
+    """Push tagged cases to their folders in Firestore."""
     check_env_file(ENV_FILE)
     container = _container(root)
     cases = container.tagged_cases(domain)
     if not container.verify().execute(domain).ok:
         raise typer.BadParameter("verify fails; fix the cases before pushing")
-    use_case, facts = container.push_cases()
+    store, facts = container.shared_store()
+    use_case = PushCases(store)
     plan = use_case.plan(cases, container.reference_documents(domain))
+    console.print(_case_tree(cases, container.taxonomy))
     _print_push_plan(plan)
-    config = container.firestore_config
-    console.print(
-        f"Database: {facts.location or 'unknown region'}, {facts.edition or 'unknown edition'}"
-    )
-    for name in facts.unknown():
-        console.print(f"[yellow]could not check: {name}[/]")
-    problems = facts.problems(config)
-    for problem in problems:
-        console.print(f"[red]blocked:[/] {problem}")
+    blocked = _blocked(facts, container.firestore_config)
+    if plan.old_layout:
+        console.print(
+            f"[red]blocked:[/] {plan.old_layout} cases are still in the old layout; "
+            "run `trellis data migrate-layout` first"
+        )
     if not yes:
         console.print("Dry run: nothing written. Add --yes to push.")
         return
-    if problems:
+    if blocked:
         raise StorageError("push refused; fix the blocked items above first")
     use_case.apply(plan)
     console.print(f"[green]pushed {len(plan.create) + len(plan.update)} cases[/]")
 
 
 def _print_push_plan(plan: PushPlan) -> None:
-    table = Table("what", "count", "where", title="Push plan")
-    table.add_row("new cases", str(len(plan.create)), "cases/{case_id}")
-    table.add_row("changed cases", str(len(plan.update)), "cases/{case_id} + old version")
+    table = Table("what", "count", "case ids", title="Push plan")
+    for what, cases in (("new cases", plan.create), ("changed cases", plan.update)):
+        table.add_row(what, str(len(cases)), ", ".join(c.id for c in cases[:30]) or "-")
+    restricted = [c.id for c in [*plan.create, *plan.update] if c.tags.restricted]
+    table.add_row("  of which restricted", str(len(restricted)), "never public, never sold")
     table.add_row("unchanged cases", str(plan.unchanged), "-")
     for collection, documents in plan.documents.items():
-        table.add_row(f"{collection} documents", str(len(documents)), f"{collection}/{{id}}")
-    table.add_row("restricted cases", str(len(plan.restricted)), "this computer only")
+        table.add_row(f"{collection} documents", str(len(documents)), "-")
     if plan.remote_only:
         table.add_row("only in Firestore", str(len(plan.remote_only)), "left alone")
     console.print(table)
-    pushed = [c.tags for c in [*plan.create, *plan.update]]
-    for label, values in (
-        ("home", [f"{t.sector}.{t.subsector}" for t in pushed]),
-        ("pool", [t.pool.value for t in pushed]),
-        ("review", [t.review_status.value for t in pushed]),
-        ("use", [t.use.value for t in pushed]),
-        ("risk level", [t.risk_level.value for t in pushed]),
-    ):
-        counts = ", ".join(f"{k} {n}" for k, n in Counter(values).most_common())
-        console.print(f"  {label}: {counts or '-'}", markup=False)
-    console.print(f"At most {plan.max_writes} writes, plus a few for the usage counter.")
+    console.print(f"At most {plan.max_writes} writes, plus the summaries and usage counter.")

@@ -22,7 +22,7 @@ providers:
     # HTTP 402 counts as a paid-tier stop here.
     stop_on_billing_mention: false
 
-  # Second Groq key: its own budget, caps and usage rows. Runs never move from one key to the
+  # Second Groq key (a separate Groq account): its own budget, caps and usage rows. Runs never move from one key to the
   # other. Used for demo agents and security tests, so they don't compete with the cross-check.
   groq_2:
     base_url: https://api.groq.com/openai/v1

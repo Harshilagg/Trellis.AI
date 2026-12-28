@@ -13,9 +13,11 @@ from pydantic import Field, model_validator
 from trellis_core.domain.cases import Frozen
 from trellis_data.domain.errors import TagError
 from trellis_data.domain.models import DraftCase, ReviewStatus
-from trellis_data.domain.text import similarity
+from trellis_data.domain.text import sentence_count, similarity
 
 NEAR_DUPLICATE = 0.8
+RESTRICTED_QUOTE_WORDS = 60  # all quotes of a restricted case together
+RESTRICTED_QUOTE_SENTENCES = 2
 
 
 class Subsector(Frozen):
@@ -109,7 +111,7 @@ class CaseTags(Frozen):
     valid_from: date | None = None
     valid_to: date | None = None
     pool: Pool
-    restricted: bool = False
+    restricted: bool = False  # confidential source: never public, never sold, short quotes
     pack_version: str = ""
     also_relevant_to: list[str] = Field(default_factory=list)
     origin: Origin = Origin.TRELLIS
@@ -141,6 +143,13 @@ class StoredCase(Frozen):
             raise ValueError("tags.review_status differs from the case")
         if self.tags.restricted and self.case.public_sample_eligible:
             raise ValueError("a restricted case can't be eligible for the public sample")
+        if self.tags.restricted:
+            quotes = self.case.source.passages
+            if (
+                sum(len(q.split()) for q in quotes) > RESTRICTED_QUOTE_WORDS
+                or sum(sentence_count(q) for q in quotes) > RESTRICTED_QUOTE_SENTENCES
+            ):
+                raise ValueError("a restricted case may quote only a short excerpt")
         return self
 
     @property

@@ -39,6 +39,9 @@ __all__ = [
 ]
 
 
+JUDGE_ERROR_PREFIX = "judge error"  # start of the reason when a judge call failed
+
+
 class GradeResult(Frozen):
     """A grader's verdict. passed=None means skipped (excluded from pass rates)."""
 
@@ -137,8 +140,21 @@ class CaseResult(Frozen):
         return CaseKey(case_id=self.case_id, target=self.target, repeat=self.repeat)
 
     @property
+    def awaiting_judge(self) -> bool:
+        """A required judge call failed (outage), so its verdict is still missing."""
+        return any(
+            g.result.passed is None
+            and not g.optional
+            and g.result.reason.startswith(JUDGE_ERROR_PREFIX)
+            for g in self.grades
+        )
+
+    @property
     def verdict(self) -> Verdict:
-        """Errors and any failing required grader fail the case; all-skipped means skipped."""
+        """Errors and any failing required grader fail the case; all-skipped means skipped.
+
+        A case that has not failed but still awaits its judge is skipped, never passed.
+        """
         if self.error is not None:
             return Verdict.ERROR
         decided = [
@@ -146,7 +162,9 @@ class CaseResult(Frozen):
         ]
         if not decided:
             return Verdict.SKIPPED
-        return Verdict.PASSED if all(decided) else Verdict.FAILED
+        if not all(decided):
+            return Verdict.FAILED
+        return Verdict.SKIPPED if self.awaiting_judge else Verdict.PASSED
 
     def failed_grades(self) -> list[GraderOutcome]:
         """Return only the required graders that explicitly failed."""

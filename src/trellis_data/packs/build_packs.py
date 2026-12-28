@@ -6,7 +6,7 @@ import random
 from collections.abc import Mapping, Sequence
 
 from trellis_core.domain.cases import TestCase
-from trellis_data.domain.models import DraftCase, ReviewStatus
+from trellis_data.domain.models import CONFIDENTIAL, DraftCase, ReviewStatus
 from trellis_data.packs.packing import to_test_case
 from trellis_data.ports import CaseStore, DomainConfigLoader
 
@@ -61,10 +61,13 @@ class BuildPublicSample:
     def execute(self, domain: str, n: int = PUBLIC_SAMPLE_SIZE) -> list[TestCase]:
         """Pick n cases; topics in proportion to the domain's weights."""
         config = self._configs.load(domain)
+        restricted = {d.doc_id for d in config.documents if CONFIDENTIAL in d.flags}
         eligible = [
             c
             for c in self._cases.load(domain)
-            if c.public_sample_eligible and c.review_status is not ReviewStatus.REJECTED
+            if c.public_sample_eligible
+            and c.source.doc_id not in restricted  # never public, whatever the case says
+            and c.review_status is not ReviewStatus.REJECTED
         ]
         by_topic: dict[str, list[DraftCase]] = {}
         for case in sorted(eligible, key=lambda c: c.id):

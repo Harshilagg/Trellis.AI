@@ -38,6 +38,11 @@ class Stats(Frozen):
         return self.passed + self.failed + self.errors
 
     @property
+    def unanswered(self) -> bool:
+        """Nothing but errors (or nothing at all): the target was never really tested."""
+        return self.errors == self.total
+
+    @property
     def pass_rate(self) -> float | None:
         """Passed / decided, or None if nothing was decided."""
         return self.passed / self.decided if self.decided else None

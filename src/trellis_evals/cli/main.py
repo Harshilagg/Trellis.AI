@@ -220,15 +220,66 @@ def run(
 
 @app.command()
 @handle_errors
-def report(run_dir: Path, config: ConfigOpt = None) -> None:
+def report(
+    run_dir: Path,
+    label: Annotated[
+        str | None, typer.Option(help="Replace the banner shown on every report.")
+    ] = None,
+    config: ConfigOpt = None,
+) -> None:
     """Re-render summary.json, report.md and report.html for an existing run."""
     base_dir, run_id = split_run_dir(run_dir)
+    if label is not None:
+        store = JsonlResultStore(base_dir)
+        store.create_run(store.load_manifest(run_id).model_copy(update={"label": label}))
 
     async def go() -> None:
         async with Container(load_config(config), no_judge=True) as container:
             written = container.generate_report(base_dir).execute(run_id)
             console.print(summary_table(container.generate_report(base_dir).build(run_id).summary))
         console.print(f"Wrote {', '.join(written)} to {run_dir}")
+
+    run_async(go())
+
+
+@app.command()
+@handle_errors
+def regrade(
+    run_dir: Path,
+    case: Annotated[list[str], typer.Option(help="Case whose graders changed; repeatable.")],
+    models: Annotated[Path, typer.Option(help="config/models.yaml: the judge and its cap.")] = Path(
+        "config/models.yaml"
+    ),
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Only show how many answers would be regraded.")
+    ] = False,
+    config: ConfigOpt = None,
+) -> None:
+    """Grade saved answers again with the pack's current graders. Asks no target anything."""
+    base_dir, run_id = split_run_dir(run_dir)
+    models_file = load_models_file(models)
+    app_config = apply_models_file(load_config(config), models_file)
+    budget, verified = _guard(app_config, models_file, [], f"regrade-{run_id}")
+    transport = GuardedTransport(budget, verified, keys=provider_keys(models_file, os.environ))
+
+    async def go() -> None:
+        async with Container(app_config, transport=transport) as container:
+            use_case = container.regrade_run(base_dir)
+            answers, judged = use_case.plan(run_id, set(case))
+            console.print(f"{answers} saved answers to regrade, at most {judged} judge verdicts")
+            if dry_run:
+                return
+            try:
+                changes = await use_case.execute(run_id, set(case))
+            finally:
+                append_run_log(USAGE_DIR / "runs.jsonl", budget)
+                console.print(usage_table(budget, None, "Usage"))
+            for before, after in changes:
+                console.print(
+                    f"  {after.target} {after.case_id}: {before.verdict} -> {after.verdict}",
+                    markup=False,
+                )
+            container.generate_report(base_dir).execute(run_id)
 
     run_async(go())
 

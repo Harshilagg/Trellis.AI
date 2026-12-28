@@ -80,3 +80,25 @@ def test_pack_sheet_never_overwrites_decisions(tmp_path: Path) -> None:
     assert sheet.read()[0].my_decision == "accept"
     with pytest.raises(ReviewError, match="already has decisions"):
         export.execute("bfsi", {"c-2"}, ["m"], set())
+
+
+def test_public_sample_never_includes_a_confidential_source() -> None:
+    from tests.data.test_verification import config
+    from trellis_data.packs.build_packs import BuildPublicSample
+
+    base = config()
+    flagged = base.documents[0].model_copy(update={"flags": ["confidential_source"]})
+    hidden = base.model_copy(update={"documents": [flagged, *base.documents[1:]]})
+
+    class Stub:
+        def __init__(self, value: object) -> None:
+            self.value = value
+
+        def load(self, domain: str) -> object:
+            return self.value
+
+    drafts = [make_draft("c-1", source={"doc_id": flagged.doc_id, "section_id": "1", "quote": "x"})]
+    build = BuildPublicSample(Stub(hidden), Stub(drafts), {}, 1)  # type: ignore[arg-type]
+    assert build.execute("demo", 5) == []
+    open_build = BuildPublicSample(Stub(base), Stub(drafts), {}, 1)  # type: ignore[arg-type]
+    assert [c.id for c in open_build.execute("demo", 5)] == ["c-1"]

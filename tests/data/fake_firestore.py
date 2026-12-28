@@ -11,6 +11,7 @@ from google.api_core.exceptions import AlreadyExists, FailedPrecondition
 
 class Snapshot:
     def __init__(self, ref: Ref, row: tuple[dict[str, Any], int] | None) -> None:
+        self.reference = ref
         self.id, self.exists = ref.id, row is not None
         self._data = copy.deepcopy(row[0]) if row else None
         self.update_time = row[1] if row else None
@@ -50,18 +51,32 @@ class Query:
     def stream(self, timeout: float) -> list[Snapshot]:
         found = []
         for path, row in self.client.rows.items():
-            if path.rsplit("/", 1)[0] == self.path and all(
+            if self._holds(path) and all(
                 self._value(row[0], f.field_path) == f.value for f in self.filters
             ):
                 found.append(Snapshot(Ref(self.client, path), row))
         self.client.reads += len(found[: self.top])
         return found[: self.top]
 
+    def _holds(self, path: str) -> bool:
+        parent = path.rsplit("/", 1)[0]
+        return parent == self.path
+
     @staticmethod
     def _value(data: Any, path: str) -> Any:
         for part in path.split("."):
             data = data[part]
         return data
+
+
+class Group(Query):
+    """collection_group(name): every collection with that name, at any depth."""
+
+    def _holds(self, path: str) -> bool:
+        return path.split("/")[-2] == self.path
+
+    def limit(self, top: int) -> Query:
+        return Group(self.client, self.path, self.filters, top)
 
 
 class Batch:
@@ -77,6 +92,9 @@ class Batch:
     def update(self, ref: Ref, data: dict[str, Any], option: Any) -> None:
         self.ops.append(("update", ref, data, option))
 
+    def delete(self, ref: Ref, option: Any = None) -> None:
+        self.ops.append(("delete", ref, {}, option))
+
     def commit(self, timeout: float) -> None:
         if self.client.before_commit:
             self.client.before_commit.pop()()
@@ -87,6 +105,11 @@ class Batch:
                 raise AlreadyExists("exists")
             if kind == "update" and (old is None or old[1] != option):
                 raise FailedPrecondition("stale")
+            if kind == "delete":
+                if option is not None and (old is None or old[1] != option):
+                    raise FailedPrecondition("stale")
+                rows.pop(ref.path, None)
+                continue
             base = dict(old[0]) if old and kind in ("merge", "update") else {}
             for key, value in data.items():
                 added = getattr(value, "value", None) if kind == "merge" else None
@@ -94,17 +117,24 @@ class Batch:
             rows[ref.path] = (copy.deepcopy(base), next(self.client.clock))
         self.client.rows = rows
         self.client.writes += len(self.ops)
+        self.client.commits += 1
 
 
 class FakeClient:
     def __init__(self) -> None:
         self.rows: dict[str, tuple[dict[str, Any], int]] = {}
         self.clock = count(1)
-        self.reads = self.writes = 0
+        self.reads = self.writes = self.commits = 0
         self.before_commit: list[Any] = []
 
     def collection(self, name: str) -> Query:
         return Query(self, name)
+
+    def collection_group(self, name: str) -> Query:
+        return Group(self, name)
+
+    def document(self, path: str) -> Ref:
+        return Ref(self, path)
 
     def batch(self) -> Batch:
         return Batch(self)

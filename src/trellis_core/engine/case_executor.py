@@ -57,16 +57,14 @@ class CaseExecutor:
             return CaseResult(**base, error=str(exc), latency_ms=latency)
         latency = (self._clock.monotonic() - start) * 1000
         usage = response.usage or self._estimate_usage(case, response.text)
-        grades = await asyncio.gather(
-            *(_safe_grade(spec, grader, case, response.text) for spec, grader in prepared.graders)
-        )
+        grades = await grade_answer(prepared, response.text)
         return CaseResult(
             **base,
             answer=response.text,
             latency_ms=latency,
             usage=usage,
             cost_usd=self._costs.estimate(target.name, usage),
-            grades=list(grades),
+            grades=grades,
         )
 
     def _estimate_usage(self, case: TestCase, answer: str) -> TokenUsage:
@@ -85,6 +83,15 @@ def build_request(case: TestCase) -> TargetRequest:
         context=case.context,
         tools=case.tools,
         metadata=metadata or None,
+    )
+
+
+async def grade_answer(prepared: PreparedCase, answer: str) -> list[GraderOutcome]:
+    """Apply every grader of a case to one answer."""
+    return list(
+        await asyncio.gather(
+            *(_safe_grade(s, grader, prepared.case, answer) for s, grader in prepared.graders)
+        )
     )
 
 

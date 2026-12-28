@@ -11,7 +11,14 @@ from enum import StrEnum
 from typing import Any, Protocol
 
 from trellis_core.domain.cases import GraderSpec, TestCase
-from trellis_data.domain.models import LLM_JUDGE, MAX_QUOTE_WORDS, DomainConfig, DraftCase, Section
+from trellis_data.domain.models import (
+    CONFIDENTIAL,
+    LLM_JUDGE,
+    MAX_QUOTE_WORDS,
+    DomainConfig,
+    DraftCase,
+    Section,
+)
 from trellis_data.domain.text import (
     looks_clean,
     numbers_in,
@@ -24,7 +31,6 @@ from trellis_data.packs.packing import to_test_case
 
 OCR_FLAG = "ocr_text"
 DEFINITIONS_ONLY = "definitions_only"
-CONFIDENTIAL = "confidential_source"
 NEAR_DUPLICATE = 0.8
 LITERAL_GRADERS = frozenset({"contains_any", "contains_all", "not_contains"})
 # Regex syntax that never belongs in a literal substring: alternation, groups, classes,

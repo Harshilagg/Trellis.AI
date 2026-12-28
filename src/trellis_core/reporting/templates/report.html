@@ -85,16 +85,22 @@
     · Judge: {{ (manifest.judge.model ~ " (" ~ manifest.judge.prompt_version ~ ")") if manifest.judge else "none" }}
   </p>
 
+  {% if unanswered %}
+  <p class="meta small"><strong>No result:</strong>
+    {% for name, what in unanswered %}{{ name }} ({{ what }}){{ "; " if not loop.last }}{% endfor %}.
+    These are left out below, because an outage is not a score.</p>
+  {% endif %}
+
   <section class="cards">
   {% for t in targets %}
     <div class="card">
       <h3>{{ t.target }}</h3>
       <div class="big">{{ t.overall.pass_rate | pct }}</div>
-      <div class="ci">95% CI {{ t.overall | ci }}</div>
+      <div class="ci">Margin of error (95% CI): {{ t.overall | ci }}</div>
       <div class="bar"><span style="width: {{ ((t.overall.pass_rate or 0) * 100) | round(1) }}%"></span></div>
       <dl>
         <dt>Passed / decided</dt><dd>{{ counts(t.overall) }}</dd>
-        <dt>Failed · errors · skipped</dt><dd>{{ t.overall.failed }} · {{ t.overall.errors }} · {{ t.overall.skipped }}</dd>
+        <dt>Failed · errors · skipped or awaiting judge</dt><dd>{{ t.overall.failed }} · {{ t.overall.errors }} · {{ t.overall.skipped }}</dd>
         <dt>Latency p50 / p95</dt><dd>{{ t.latency_p50_ms | ms }} / {{ t.latency_p95_ms | ms }}</dd>
         <dt>Cost per 1,000 requests</dt><dd>{{ t.cost_per_1k_requests_usd | usd }}</dd>
         <dt>Tokens in / out</dt><dd>{{ "{:,}".format(t.input_tokens) }} / {{ "{:,}".format(t.output_tokens) }}</dd>
@@ -105,7 +111,7 @@
   </section>
 
   {% if ci_chart %}
-  <h2>Pass rate with 95% confidence interval</h2>
+  <h2>Pass rate with margin of error (95% confidence interval)</h2>
   <div class="scroll chart-box">{{ ci_chart }}</div>
   <p class="meta small">Dot = pass rate; line = 95% Wilson interval. Overlapping lines mean the
     difference between those targets is not established at this sample size.</p>

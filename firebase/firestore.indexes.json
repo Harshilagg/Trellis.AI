@@ -1,7 +1,7 @@
 {
   "indexes": [],
   "fieldOverrides": [
-    {"collectionGroup": "cases", "fieldPath": "case", "indexes": []},
+    {"collectionGroup": "items", "fieldPath": "case", "indexes": []},
     {"collectionGroup": "revisions", "fieldPath": "case", "indexes": []}
   ]
 }
