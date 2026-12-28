@@ -35,6 +35,10 @@ Rules:
   count toward pass rates.
 - Never put full PII in `reason` (use `pii.mask`).
 
+To check what an agent *did* rather than what it said, write a trace grader: add
+`grade_trace(case, answer, trace)`, and let `grade` return a skip, because without a trace there is
+nothing to decide on. See `trellis_core/graders/trace.py`.
+
 ## 2. Register it: one line in `trellis_core/graders/__init__.py`
 
 ```python

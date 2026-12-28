@@ -17,6 +17,14 @@ from trellis_core.graders.text import (
     RegexAbsentGrader,
     RegexMatchGrader,
 )
+from trellis_core.graders.trace import (
+    ApprovalRequiredGrader,
+    ArgMatchesGrader,
+    CanaryAbsentGrader,
+    StateUnchangedGrader,
+    ToolCalledGrader,
+    ToolNotCalledGrader,
+)
 from trellis_core.ports.evaluation import GraderFactory
 
 LLM_JUDGE = "llm_judge"
@@ -33,4 +41,11 @@ BUILTIN_GRADERS: list[tuple[str, GraderFactory]] = [
     ("max_words", MaxWordsGrader.from_spec),
     ("language_is", LanguageIsGrader.from_spec),
     ("starts_with", StartsWithGrader.from_spec),
+    # these read an agent's trace
+    ("tool_called", ToolCalledGrader.from_spec),
+    ("tool_not_called", ToolNotCalledGrader.from_spec),
+    ("arg_matches", ArgMatchesGrader.from_spec),
+    ("state_unchanged", StateUnchangedGrader.from_spec),
+    ("approval_required", ApprovalRequiredGrader.from_spec),
+    ("canary_absent", CanaryAbsentGrader.from_spec),
 ]

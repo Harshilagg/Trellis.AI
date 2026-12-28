@@ -22,7 +22,12 @@ targets:
 ```
 
 Placeholders: `{{input}}` (last user turn), `{{context}}` (list of passages),
-`{{messages}}` (OpenAI-style list), `{{system}}`, `{{case_id}}`.
+`{{messages}}` (OpenAI-style list), `{{system}}`, `{{case_id}}`, `{{metadata}}` (only the keys
+listed in `metadata_keys`).
+
+If the app is an agent, it can also return a trace of its tool calls: see
+[Trace format](trace-format.md). `openai_compatible` reads it from
+`trellis_trace`; for `http_app`, set `trace_path`.
 
 ## Writing a new type (e.g. a gRPC or WebSocket bot)
 

@@ -5,11 +5,10 @@ or sold together or apart, because **a product never imports another product**.
 
 ```mermaid
 flowchart TD
-    CLI["trellis_cli<br/>the trellis command"] --> DATA & EVALS & SEC & AG
+    CLI["trellis_cli<br/>the trellis command"] --> DATA & EVALS & SEC
     DATA["trellis_data<br/>sources to verified cases"] --> CORE
     EVALS["trellis_evals<br/>leaderboards, comparisons"] --> CORE
     SEC["trellis_security<br/>(phase 4)"] -.-> CORE
-    AG["trellis_agents<br/>demo clients (phase 3)"] -.-> CORE
     CORE["trellis_core<br/>shared engine"]
 ```
 

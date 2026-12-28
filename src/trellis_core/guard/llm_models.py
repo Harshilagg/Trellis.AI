@@ -35,7 +35,7 @@ class LLMRole(StrEnum):
     CROSS_CHECK_JUDGE = "cross_check_judge"
     RANKED = "ranked"
     JUDGE = "judge"  # judge for ranking runs (trellis evals run)
-    AGENT = "agent"  # brain of the demo agents and the security attacker
+    AGENT = "agent"  # the security attacker
 
 
 class Provider(Frozen):

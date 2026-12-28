@@ -131,3 +131,9 @@ Short record of choices made while building Trellis Evals, and why.
     waiting for a doctor aren't included by chance.
 56. **`reviewer_type: doctor` is set before the review,** because it says who must do it.
     `review_status` says whether it happened.
+57. **Agents report what they did in a trace,** returned with the answer. Trace graders skip when there
+    is none, because "nothing recorded" is not "nothing happened".
+58. **Identity and approvals travel in request metadata,** never in the chat, and only the keys named
+    in the target's config are sent. Case metadata may hold the expected answer.
+59. **Demo client agents live in their own project** (user decision, 2026-12-28), so they behave like a
+    real third party. This repo keeps only the scripted evaluator check, in `tests/`.

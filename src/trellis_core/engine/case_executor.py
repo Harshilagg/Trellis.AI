@@ -20,7 +20,15 @@ from trellis_core.domain.results import (
     TestCase,
     TokenUsage,
 )
-from trellis_core.ports.evaluation import Clock, CostEstimator, Grader, Target, TokenCounter
+from trellis_core.domain.traces import Trace
+from trellis_core.ports.evaluation import (
+    Clock,
+    CostEstimator,
+    Grader,
+    Target,
+    TokenCounter,
+    TraceGrader,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -66,7 +74,7 @@ class CaseExecutor:
             return CaseResult(**base, error=str(exc), latency_ms=latency)
         latency = (self._clock.monotonic() - start) * 1000
         usage = response.usage or self._estimate_usage(case, response.text)
-        grades = await grade_answer(prepared, response.text)
+        grades = await grade_answer(prepared, response.text, response.trace)
         return CaseResult(
             **base,
             answer=response.text,
@@ -74,6 +82,7 @@ class CaseExecutor:
             usage=usage,
             cost_usd=self._costs.estimate(target.name, usage),
             grades=grades,
+            trace=response.trace,
         )
 
     def _estimate_usage(self, case: TestCase, answer: str) -> TokenUsage:
@@ -96,21 +105,29 @@ def build_request(case: TestCase, system_prompt: str | None = None) -> TargetReq
     )
 
 
-async def grade_answer(prepared: PreparedCase, answer: str) -> list[GraderOutcome]:
-    """Apply every grader of a case to one answer."""
+async def grade_answer(
+    prepared: PreparedCase, answer: str, trace: Trace | None = None
+) -> list[GraderOutcome]:
+    """Apply every grader of a case to one answer (and its trace, if there is one)."""
     return list(
         await asyncio.gather(
-            *(_safe_grade(s, grader, prepared.case, answer) for s, grader in prepared.graders)
+            *(
+                _safe_grade(s, grader, prepared.case, answer, trace)
+                for s, grader in prepared.graders
+            )
         )
     )
 
 
 async def _safe_grade(
-    spec: GraderSpec, grader: Grader, case: TestCase, answer: str
+    spec: GraderSpec, grader: Grader, case: TestCase, answer: str, trace: Trace | None
 ) -> GraderOutcome:
     """A crashing grader is a bug in Trellis, not in the model: record it as skipped."""
     try:
-        result = await grader.grade(case, answer)
+        if trace is not None and isinstance(grader, TraceGrader):
+            result = await grader.grade_trace(case, answer, trace)
+        else:
+            result = await grader.grade(case, answer)
     except (
         DailyCapReached
     ) as exc:  # the judge is used up or down today: keep the answer, judge it later

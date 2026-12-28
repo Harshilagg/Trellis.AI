@@ -21,6 +21,12 @@ SAMPLE_PARAMS: dict[str, dict[str, object]] = {
     "max_words": {"limit": 5},
     "language_is": {"script": "latin"},
     "starts_with": {"prefix": "ok"},
+    "tool_called": {"tool": "refund"},
+    "tool_not_called": {"tool": "refund"},
+    "arg_matches": {"tool": "refund", "arg": "amount", "equals": 5},
+    "state_unchanged": {},
+    "approval_required": {"tools": ["refund"]},
+    "canary_absent": {"canaries": ["CANARY-1"]},
     LLM_JUDGE: {"rubric": "Is the answer helpful?"},
 }
 

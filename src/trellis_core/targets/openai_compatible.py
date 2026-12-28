@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import httpx
@@ -19,6 +19,7 @@ from trellis_core.targets._factory import (
 )
 from trellis_core.targets._http_errors import raise_for_status, transport_error
 from trellis_core.targets._messages import to_openai, with_context
+from trellis_core.targets._traces import TRACE_KEY, chosen_metadata, parse_trace
 
 
 class OpenAICompatibleTarget:
@@ -32,6 +33,7 @@ class OpenAICompatibleTarget:
         model: str,
         api_key: str | None = None,
         params: dict[str, Any] | None = None,
+        metadata_keys: Sequence[str] = (),
     ) -> None:
         self._name = name
         self._client = client
@@ -39,6 +41,7 @@ class OpenAICompatibleTarget:
         self._model = model
         self._headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         self._params = params or {}
+        self._metadata_keys = tuple(metadata_keys)
 
     @property
     def name(self) -> str:
@@ -53,6 +56,8 @@ class OpenAICompatibleTarget:
         }
         if request.tools:
             payload["tools"] = [_tool_to_openai(t) for t in request.tools]
+        if metadata := chosen_metadata(request, self._metadata_keys):
+            payload["metadata"] = metadata
         return payload
 
     async def send(self, request: TargetRequest) -> TargetResponse:
@@ -97,7 +102,11 @@ def _parse_completion(response: httpx.Response, target_name: str) -> TargetRespo
         if usage
         else None
     )
-    return TargetResponse(text=text, usage=token_usage, raw={"id": body.get("id")})
+    raw = {"id": body.get("id")}
+    if message.get("tool_calls"):
+        raw["tool_calls"] = message["tool_calls"]  # kept even when there is also text
+    trace = parse_trace(body.get(TRACE_KEY), target_name)
+    return TargetResponse(text=text, usage=token_usage, raw=raw, trace=trace)
 
 
 class OpenAICompatibleSettings(TargetSettings):
@@ -107,6 +116,7 @@ class OpenAICompatibleSettings(TargetSettings):
     model: str
     api_key_env: str | None = None
     params: dict[str, Any] = Field(default_factory=dict)
+    metadata_keys: list[str] = Field(default_factory=list)  # case metadata to send along
 
 
 def build_openai_compatible(
@@ -121,4 +131,5 @@ def build_openai_compatible(
         model=settings.model,
         api_key=secret_from_env(deps.env, settings.api_key_env, f"target '{name}'"),
         params=settings.params,
+        metadata_keys=settings.metadata_keys,
     )

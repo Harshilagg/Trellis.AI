@@ -28,6 +28,14 @@ targets:
     answer_path: $.data.reply
     headers_env: {Authorization: BANKBOT_TOKEN}
 
+  client-agent:               # an agent that uses tools and returns a trace (docs/trace-format.md)
+    type: openai_compatible
+    base_url: https://agent.client.example/v1
+    model: claims-assistant
+    api_key_env: CLIENT_AGENT_KEY
+    metadata_keys: [customer_id, approvals, session_id]  # the only case metadata it is sent
+    max_attempts: 1           # a retry could repeat an action such as a refund
+
 judge:                        # optional; without it llm_judge graders are skipped
   base_url: https://api.openai.com/v1
   model: gpt-4o
@@ -41,7 +49,7 @@ prices:                       # USD per 1M tokens, keyed by target name (for cos
 # Each name may appear only once in .env.
 #
 # GROQ_API_KEY=                    # cross-check
-# GROQ_API_KEY_2=                  # demo agents and security tests; separate budget
+# GROQ_API_KEY_2=                  # security tests; separate budget
 # GEMINI_API_KEY=
 # OPENROUTER_API_KEY=
 # HF_TOKEN=

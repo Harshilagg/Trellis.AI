@@ -24,6 +24,7 @@ from trellis_core.domain.results import (
     TestPack,
     TokenUsage,
 )
+from trellis_core.domain.traces import Trace
 
 
 @runtime_checkable
@@ -64,6 +65,15 @@ class Grader(Protocol):
 
     async def grade(self, case: TestCase, answer: str) -> GradeResult:
         """Grade answer for case. Must not raise for ordinary bad answers."""
+        ...
+
+
+@runtime_checkable
+class TraceGrader(Grader, Protocol):
+    """A grader that can also read what an agent did. Used only when a trace exists."""
+
+    async def grade_trace(self, case: TestCase, answer: str, trace: Trace) -> GradeResult:
+        """Grade the answer together with the agent's trace."""
         ...
 
 

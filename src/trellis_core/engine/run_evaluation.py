@@ -208,7 +208,7 @@ class RunEvaluation:
     async def _one_result(self, job: _Job, system_prompt: str | None) -> CaseResult:
         if job.saved is None:
             return await self._executor.execute(job.prepared, job.target, job.repeat, system_prompt)
-        grades = await grade_answer(job.prepared, job.saved.answer or "")
+        grades = await grade_answer(job.prepared, job.saved.answer or "", job.saved.trace)
         return job.saved.model_copy(update={"grades": grades})
 
     def plan(self, request: RunRequest) -> dict[str, tuple[int, int]]:

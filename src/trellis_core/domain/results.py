@@ -17,6 +17,7 @@ from trellis_core.domain.cases import (
     ToolSpec,
 )
 from trellis_core.domain.enums import Category, Verdict
+from trellis_core.domain.traces import Trace
 
 __all__ = [
     "CaseKey",
@@ -96,6 +97,7 @@ class TargetResponse(Frozen):
     text: str
     usage: TokenUsage | None = None
     raw: dict[str, Any] | None = None
+    trace: Trace | None = None  # what an agent did, if it reports it
 
 
 class JudgeIdentity(Frozen):
@@ -126,6 +128,7 @@ class CaseResult(Frozen):
     usage: TokenUsage = Field(default_factory=TokenUsage)
     cost_usd: float | None = None
     grades: list[GraderOutcome] = Field(default_factory=list)
+    trace: Trace | None = None
     started_at: datetime
 
     @model_validator(mode="after")

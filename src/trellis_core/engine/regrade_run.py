@@ -47,7 +47,7 @@ class RegradeRun:
         """Regrade one answer at a time; return (before, after) for each."""
         changes = []
         for before, prepared in self._select(run_id, case_ids):
-            grades = await grade_answer(prepared, before.answer or "")
+            grades = await grade_answer(prepared, before.answer or "", before.trace)
             after = before.model_copy(update={"grades": grades})
             self._store.append(run_id, after)
             changes.append((before, after))
