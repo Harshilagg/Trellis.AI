@@ -1,0 +1,13 @@
+Menu
+Home | About | Contact
+Rules of the Demo Library
+Part I - Borrowing
+1. A member may borrow up to 6 books at a time.
+The loan period is 14 days.
+2. A book may be renewed twice if nobody has reserved it.
+Part II - Fines
+3. The fine for a late book is 2 coins per day, capped at 40 coins.
+Appendix A - Forms
+1. The membership form asks for a name and an address.
+Back to top
+Menu

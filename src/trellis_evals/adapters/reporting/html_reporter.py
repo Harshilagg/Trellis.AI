@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from jinja2 import Environment, PackageLoader, select_autoescape
+from markupsafe import Markup
 
 from trellis_evals.adapters.reporting import _view
 from trellis_evals.domain.reports import RenderedReport, RunReport
@@ -20,7 +21,7 @@ class HtmlReporter:
             trim_blocks=True,
             lstrip_blocks=True,
         )
-        self._env.filters.update(pct=_view.pct, ms=_view.ms, usd=_view.usd)
+        self._env.filters.update(pct=_view.pct, ms=_view.ms, usd=_view.usd, ci=_view.ci)
 
     def render(self, report: RunReport) -> RenderedReport:
         """Return report.html content."""
@@ -33,6 +34,8 @@ class HtmlReporter:
             category_stats=_view.category_stats,
             counts=_view.counts,
             failures=_view.failures(report),
+            breakdowns=_view.breakdowns(report),
+            ci_chart=Markup(_view.ci_chart_svg(report.summary.targets)),
             heat=_heat_class,
         )
         return RenderedReport(filename=REPORT_FILE, content=content)

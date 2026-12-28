@@ -1,1 +1,1 @@
-export { Symbols, FailFlower, Mark } from './Symbols';
+export { Symbols, Mark } from './Symbols';

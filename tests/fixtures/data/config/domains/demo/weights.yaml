@@ -1,0 +1,3 @@
+target_total: 4
+topics: {borrowing: 0.5, food: 0.5}
+overlays: {"behaviour=refuse_redirect": 0.25}

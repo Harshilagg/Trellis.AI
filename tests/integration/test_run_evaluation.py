@@ -94,3 +94,67 @@ async def test_target_errors_are_recorded_not_raised(tmp_path: Path, pack_path: 
         )
     assert all(r.verdict is Verdict.ERROR for r in outcome.results)
     assert outcome.summary.targets[0].overall.pass_rate == 0.0
+
+
+async def test_daily_cap_stops_the_run_cleanly_and_resume_finishes(
+    container: Container, pack_path: Path
+) -> None:
+    from trellis_core.errors import DailyCapReached, RunAbort
+
+    run = container.run_evaluation(concurrency=1)
+    mock = container.target("mock")
+    inner = mock._inner  # type: ignore[attr-defined]
+    original = inner.send
+    calls = {"n": 0}
+
+    async def capped(request):  # type: ignore[no-untyped-def]
+        calls["n"] += 1
+        if calls["n"] > 2:
+            raise DailyCapReached("mock")
+        return await original(request)
+
+    inner.send = capped
+    with pytest.raises(RunAbort) as stopped:
+        await run.execute(RunRequest(pack_ref=str(pack_path), target_names=("mock",), run_id="cap"))
+    assert stopped.value.run_id == "cap"
+    stored = container.result_store().load_results("cap")
+    assert len(stored) == 2 and all(r.error is None for r in stored)  # nothing recorded as error
+
+    plan = run.plan(RunRequest(run_id="cap", resume=True))
+    assert plan["mock"][0] == 3
+
+    inner.send = original
+    outcome = await run.execute(RunRequest(run_id="cap", resume=True))
+    assert len(outcome.results) == 5
+
+
+def test_models_file_targets_are_only_ranked_models() -> None:
+    from trellis_core.llm_models import ModelsFile
+    from trellis_evals.config import AppConfig, apply_models_file
+
+    models = ModelsFile.model_validate(
+        {
+            "providers": {
+                "p": {
+                    "base_url": "https://p.test/v1",
+                    "api_key_env": "K",
+                    "free_check": "listed",
+                    "daily_cap_per_model": 5,
+                }
+            },
+            "models": [
+                {"name": "a", "maker": "A", "provider": "p", "model": "a", "roles": ["ranked"]},
+                {
+                    "name": "x",
+                    "maker": "X",
+                    "provider": "p",
+                    "model": "x",
+                    "roles": ["cross_check_judge"],
+                },
+                {"name": "j", "maker": "J", "provider": "p", "model": "j", "roles": ["judge"]},
+            ],
+        }
+    )
+    config = apply_models_file(AppConfig(), models)
+    assert set(config.targets) == {"a"}  # not x, and no implicit mock
+    assert config.judge is not None and config.judge.model == "j"

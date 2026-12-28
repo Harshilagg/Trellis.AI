@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import math
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
+from typing import Any
 
 from trellis_evals.domain.enums import Verdict
 from trellis_evals.domain.models import CaseKey, CaseResult, GradeResult
@@ -65,7 +66,29 @@ def _majority_share(verdicts: list[bool]) -> float:
     return max(passes, len(verdicts) - passes) / len(verdicts)
 
 
-def summarize_target(target: str, results: Sequence[CaseResult]) -> TargetSummary:
+BREAKDOWN_KEYS = ("topic", "language", "behaviour", "difficulty")
+CaseMetadata = Mapping[str, Mapping[str, Any]]
+
+
+def metadata_breakdown(
+    results: Sequence[CaseResult], metadata: CaseMetadata, keys: Sequence[str] = BREAKDOWN_KEYS
+) -> dict[str, dict[str, Stats]]:
+    """Stats per value of each metadata key (keys no case carries are left out)."""
+    out: dict[str, dict[str, Stats]] = {}
+    for key in keys:
+        groups: dict[str, list[CaseResult]] = defaultdict(list)
+        for result in results:
+            value = metadata.get(result.case_id, {}).get(key)
+            if value not in (None, ""):
+                groups[str(value)].append(result)
+        if groups:
+            out[key] = {name: tally(group) for name, group in sorted(groups.items())}
+    return out
+
+
+def summarize_target(
+    target: str, results: Sequence[CaseResult], metadata: CaseMetadata | None = None
+) -> TargetSummary:
     """Aggregate every metric for one target's results."""
     latencies = [r.latency_ms for r in results if r.error is None]
     costs = [r.cost_usd for r in results if r.cost_usd is not None]
@@ -76,6 +99,7 @@ def summarize_target(target: str, results: Sequence[CaseResult]) -> TargetSummar
         overall=tally(results),
         by_category=_group_stats(results),
         by_grader=_grader_stats(results),
+        by_metadata=metadata_breakdown(results, metadata) if metadata else {},
         latency_p50_ms=percentile(latencies, 50),
         latency_p95_ms=percentile(latencies, 95),
         total_cost_usd=total_cost,
@@ -101,7 +125,9 @@ def _grader_stats(results: Sequence[CaseResult]) -> dict[str, Stats]:
     return {name: tally_grades(group) for name, group in sorted(groups.items())}
 
 
-def summarize_run(manifest: RunManifest, results: Sequence[CaseResult]) -> RunSummary:
+def summarize_run(
+    manifest: RunManifest, results: Sequence[CaseResult], metadata: CaseMetadata | None = None
+) -> RunSummary:
     """Build the run summary, one TargetSummary per target in manifest order."""
     by_target: dict[str, list[CaseResult]] = defaultdict(list)
     for result in results:
@@ -111,7 +137,7 @@ def summarize_run(manifest: RunManifest, results: Sequence[CaseResult]) -> RunSu
         pack_name=manifest.pack_name,
         created_at=manifest.created_at,
         repeats=manifest.repeats,
-        targets=[summarize_target(name, by_target[name]) for name in manifest.targets],
+        targets=[summarize_target(name, by_target[name], metadata) for name in manifest.targets],
     )
 
 

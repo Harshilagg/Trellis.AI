@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import html
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from typing import Any
 
 from trellis_evals.domain.enums import Verdict
 from trellis_evals.domain.reports import RunReport, Stats, TargetSummary
+from trellis_evals.domain.scoring import BREAKDOWN_KEYS
 
 MAX_FAILURES_SHOWN = 200
 MISSING = "—"
@@ -26,6 +30,22 @@ def usd(value: float | None) -> str:
     return MISSING if value is None else f"${value:,.4f}"
 
 
+def ci(stats: Stats | None) -> str:
+    """'80.1–92.0%' 95% Wilson interval, or '—'."""
+    interval = stats.ci95 if stats is not None else None
+    if interval is None:
+        return MISSING
+    low, high = interval
+    return f"{low:.1%}–{high:.1%}"
+
+
+def pct_ci(stats: Stats | None) -> str:
+    """'87.3% (95% CI 80.1–92.0%)'."""
+    if stats is None or stats.pass_rate is None:
+        return MISSING
+    return f"{stats.pass_rate:.1%} (95% CI {ci(stats)})"
+
+
 def counts(stats: Stats) -> str:
     """'12/20' style passed/decided count."""
     return f"{stats.passed}/{stats.decided}"
@@ -44,6 +64,46 @@ class FailureView:
     context: list[str]
     answer: str
     failed: list[tuple[str, str]]  # (grader, reason)
+    expected: str = ""
+    quotes: tuple[str, ...] = ()
+
+
+def expected_answer(metadata: Mapping[str, Any]) -> str:
+    """The case's reference answer, if the pack carries one."""
+    return str(metadata.get("expected_answer") or "")
+
+
+def source_quotes(metadata: Mapping[str, Any]) -> tuple[str, ...]:
+    """Source quote(s) from metadata.source.quote / .quotes."""
+    source = metadata.get("source")
+    if not isinstance(source, Mapping):
+        return ()
+    quotes = source.get("quotes") or ([source["quote"]] if source.get("quote") else [])
+    return tuple(str(q) for q in quotes)
+
+
+@dataclass(frozen=True)
+class Breakdown:
+    """One metadata key (e.g. topic): values x targets."""
+
+    key: str
+    values: list[str]
+    stats: dict[tuple[str, str], Stats]  # (value, target) -> stats
+
+
+def breakdowns(report: RunReport) -> list[Breakdown]:
+    """Every metadata breakdown present in any target, in BREAKDOWN_KEYS order."""
+    out: list[Breakdown] = []
+    for key in BREAKDOWN_KEYS:
+        values: set[str] = set()
+        cells: dict[tuple[str, str], Stats] = {}
+        for target in report.summary.targets:
+            for value, stats in target.by_metadata.get(key, {}).items():
+                values.add(value)
+                cells[(value, target.target)] = stats
+        if values:
+            out.append(Breakdown(key, sorted(values), cells))
+    return out
 
 
 def categories(report: RunReport) -> list[str]:
@@ -73,9 +133,71 @@ def failures(report: RunReport) -> list[FailureView]:
             answer=r.answer if r.answer is not None else "",
             failed=[(g.grader, g.result.reason) for g in r.failed_grades()]
             or [("target", r.error or "")],
+            expected=expected_answer(report.case_metadata.get(r.case_id, {})),
+            quotes=source_quotes(report.case_metadata.get(r.case_id, {})),
         )
         for r in report.results
         if r.verdict in (Verdict.FAILED, Verdict.ERROR)
     ]
     rows.sort(key=lambda f: (f.target, f.case_id, f.repeat))
     return rows[:MAX_FAILURES_SHOWN]
+
+
+CHART_WIDTH = 720
+ROW_HEIGHT = 34
+LABEL_WIDTH = 170
+VALUE_WIDTH = 150
+TOP = 28
+
+
+def ci_chart_svg(targets: Sequence[TargetSummary]) -> str:
+    """Pass rate per target as a dot with its 95% CI, on a fixed 0-100% axis (inline SVG).
+
+    One series, one hue, so no legend; each row is direct-labelled and has a hover tooltip.
+    """
+    rows = [t for t in targets if t.overall.pass_rate is not None]
+    if not rows:
+        return ""
+    plot_w = CHART_WIDTH - LABEL_WIDTH - VALUE_WIDTH
+    height = TOP + ROW_HEIGHT * len(rows) + 8
+
+    def x(rate: float) -> float:
+        return LABEL_WIDTH + rate * plot_w
+
+    parts = [
+        f'<svg class="ci-chart" viewBox="0 0 {CHART_WIDTH} {height}" role="img" '
+        f'aria-label="Pass rate by target with 95% confidence intervals">'
+    ]
+    for tick in (0, 0.25, 0.5, 0.75, 1.0):
+        tx = x(tick)
+        parts.append(
+            f'<line class="grid" x1="{tx:.1f}" x2="{tx:.1f}" y1="{TOP - 6}" y2="{height - 8}"/>'
+            f'<text class="tick" x="{tx:.1f}" y="{TOP - 12}" text-anchor="middle">'
+            f"{tick:.0%}</text>"
+        )
+    for i, t in enumerate(sorted(rows, key=lambda r: -(r.overall.pass_rate or 0))):
+        stats = t.overall
+        rate = stats.pass_rate or 0.0
+        low, high = stats.ci95 or (rate, rate)
+        cy = TOP + ROW_HEIGHT * i + ROW_HEIGHT / 2
+        name = html.escape(t.target)
+        tip = html.escape(
+            f"{t.target}: {rate:.1%} pass ({counts(stats)}), 95% CI {low:.1%}–{high:.1%}"
+        )
+        parts.append(
+            f'<g class="row"><title>{tip}</title>'
+            f'<rect class="hit" x="0" y="{cy - ROW_HEIGHT / 2:.1f}" width="{CHART_WIDTH}" '
+            f'height="{ROW_HEIGHT}"/>'
+            f'<text class="name" x="{LABEL_WIDTH - 12}" y="{cy + 4:.1f}" text-anchor="end">'
+            f"{name}</text>"
+            f'<line class="ci" x1="{x(low):.1f}" x2="{x(high):.1f}" y1="{cy:.1f}" y2="{cy:.1f}"/>'
+            f'<line class="cap" x1="{x(low):.1f}" x2="{x(low):.1f}" y1="{cy - 6:.1f}" '
+            f'y2="{cy + 6:.1f}"/>'
+            f'<line class="cap" x1="{x(high):.1f}" x2="{x(high):.1f}" y1="{cy - 6:.1f}" '
+            f'y2="{cy + 6:.1f}"/>'
+            f'<circle class="dot" cx="{x(rate):.1f}" cy="{cy:.1f}" r="5"/>'
+            f'<text class="value" x="{LABEL_WIDTH + plot_w + 12}" y="{cy + 4:.1f}">'
+            f'{rate:.1%} <tspan class="muted">[{low:.0%}–{high:.0%}]</tspan></text></g>'
+        )
+    parts.append("</svg>")
+    return "".join(parts)

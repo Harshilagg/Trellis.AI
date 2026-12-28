@@ -1,0 +1,255 @@
+# BFSI (India) source documents. Paths are relative to the project root.
+# Dataset URLs come only from data/catalogue.xlsx; document URLs are listed here.
+region: india
+
+split_presets:
+  # RBI website pages saved as text: a title line ending in " | " starts the content,
+  # "Top" ends it. Headings: chapters, lettered sections (D., DA.1), annexes.
+  rbi_web: &rbi_web
+    start: '^[^\s(].*\|\s*$'
+    end: '^\s*Top\s*$'
+    drop:
+      - '^\s*((19|20)\d\d|Archives|All Months|January|February|March|April|May|June|July|August|September|October|November|December)\s*$'
+      - '^\s*\|\s*$'
+      - '^\s*\d{1,3}[A-Z]{0,2}\.\s.{0,120}\|\s*$'   # numbered table-of-contents entries
+    heading: '^\s*[“"]?(?:Chapter [IVXL]+\b.*|[A-Z]{1,2}\.(?:\d+)?\s+[A-Z].*|(?P<key>Annex(?:ure)?[\s-]*[IVXL0-9A-Z]*)\b.*)$'
+    unit: '^\s*(\d{1,3}[A-Z]{0,2})\.\s+\S'
+  rbi_faq:
+    <<: *rbi_web
+    heading: null
+    end: '^\s*Disclaimer\s*$'
+  irdai_web_faq:
+    start: '^\s*FREQUENTLY ASKED QUESTIONS\s*$'
+    end: '^\s*How to Register\s*$'
+    drop: ['^\s*❯\s*$']
+    unit: '^\s*(\d{1,2})\.\s+\S'
+  # Scanned 2012 handbooks: OCR layer only. Drop OCR noise lines; one section per
+  # bullet term (definitions only).
+  irdai_handbook:
+    drop: ['^\s*\S{1,3}\s*$', '^\s*~+\s*$']
+    heading: '^\s*\d\.\s+[A-Z][^.]{2,60}$'
+    unit: '^\s*(?:[•·]\s*([^:]{3,70}):|Q\.\s*(.{5,90}?)\?)'
+    min_chars: 40
+
+documents:
+  - doc_id: md13140
+    title: RBI (Commercial Banks - Responsible Business Conduct) Directions, 2025 (updated 1 Oct 2026)
+    path: data/raw/sources/txt/md13140.txt
+    format: txt
+    source_url: https://www.rbi.org.in/Scripts/BS_ViewMasDirections.aspx?id=13140
+    effective_date: 2026-10-01
+    domain_fields: {institution_type: commercial_bank, regulator: RBI}
+    notes: Paras 64-76 (customer liability) govern transactions up to 31 Dec 2026.
+    applicability:   # liability paras: transactions up to 31 Dec 2026
+      - {field: transaction_date, until: 2026-12-31, sections: [64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76]}
+    split: {preset: rbi_web}
+
+  - doc_id: md13543
+    title: RBI (Commercial Banks - Responsible Business Conduct) Third Amendment Directions, 2026
+    path: data/raw/sources/txt/md13543.txt
+    format: txt
+    source_url: https://www.rbi.org.in/Scripts/BS_ViewMasDirections.aspx?id=13543
+    effective_date: 2027-01-01
+    domain_fields: {institution_type: commercial_bank, regulator: RBI, issued: 2026-06-24}
+    notes: Inserts section DA (paras 76A onwards); applies to EBTs on or after 1 Jan 2027.
+    applicability:   # section DA: transactions from 1 Jan 2027
+      - {field: transaction_date, from_date: 2027-01-01, sections: [76A, 76B, 76C, 76D, 76E, 76F, 76G, 76H, 76I, 76J, 76K, 76L, 76M, 76N, 76O, 76P, 76Q, 76R, 76S, 76T, 76U, 76V]}
+    split: {preset: rbi_web}
+
+  - doc_id: md13141
+    title: RBI (Commercial Banks - Know Your Customer) Directions, 2025 (updated 27 Nov 2026)
+    path: data/raw/sources/txt/md13141.txt
+    format: txt
+    source_url: https://www.rbi.org.in/Scripts/BS_ViewMasDirections.aspx?id=13141
+    effective_date: 2026-11-27
+    domain_fields: {institution_type: commercial_bank, regulator: RBI}
+    split: {preset: rbi_web}
+
+  - doc_id: md13155
+    title: RBI (Commercial Banks - Credit Cards and Debit Cards - Issuance and Conduct) Directions, 2025 (updated 1 Oct 2026)
+    path: data/raw/sources/txt/md13155.txt
+    format: txt
+    source_url: https://www.rbi.org.in/Scripts/BS_ViewMasDirections.aspx?id=13155
+    effective_date: 2026-10-01
+    domain_fields: {institution_type: commercial_bank, regulator: RBI}
+    split: {preset: rbi_web}
+
+  - doc_id: md13156
+    title: RBI (Commercial Banks - Credit Facilities) Directions, 2025 (updated 1 Oct 2026)
+    path: data/raw/sources/txt/md13156.txt
+    format: txt
+    source_url: https://www.rbi.org.in/Scripts/BS_ViewMasDirections.aspx?id=13156
+    effective_date: 2026-10-01
+    domain_fields: {institution_type: commercial_bank, regulator: RBI}
+    notes: Chapter III is digital lending for commercial banks; para 451 repeals md12848 for them.
+    split: {preset: rbi_web}
+
+  - doc_id: md12848
+    title: RBI (Digital Lending) Directions, 2025
+    path: data/raw/sources/txt/md12848.txt
+    format: txt
+    source_url: https://www.rbi.org.in/Scripts/BS_ViewMasDirections.aspx?id=12848
+    effective_date: 2025-05-08
+    flags: [superseded_for_commercial_banks]
+    domain_fields: {institution_type: other_regulated_entities, regulator: RBI}
+    excluded_when: {institution_type: [commercial_bank]}
+    notes: Repealed for commercial banks by md13156 para 451. Never cite for commercial banks.
+    split: {preset: rbi_web}
+
+  - doc_id: n11693
+    title: Harmonisation of TAT and customer compensation for failed transactions (2019)
+    path: data/raw/sources/txt/n11693.txt
+    format: txt
+    source_url: https://www.rbi.org.in/Scripts/NotificationUser.aspx?Id=11693
+    effective_date: 2019-09-20
+    domain_fields: {institution_type: payment_system_participant, regulator: RBI}
+    split: {preset: rbi_web}
+
+  - doc_id: n13761
+    title: RBI (Cash Withdrawal Transactions through ATMs and PoS Terminals) Directions, 2026
+    path: data/raw/sources/txt/n13761.txt
+    format: txt
+    source_url: https://www.rbi.org.in/Scripts/NotificationUser.aspx?Id=13761
+    effective_date: 2026-11-27
+    domain_fields: {institution_type: payment_system_participant, regulator: RBI}
+    split: {preset: rbi_web}
+
+  - doc_id: faq153
+    title: RBI FAQs - Reserve Bank - Integrated Ombudsman Scheme, 2026 (updated 1 Jul 2026)
+    path: data/raw/sources/txt/faq153.txt
+    format: txt
+    source_url: https://www.rbi.org.in/Scripts/FAQView.aspx?Id=153
+    effective_date: 2026-07-01
+    domain_fields: {institution_type: rbi_regulated_entity, regulator: RBI}
+    split: {preset: rbi_faq}
+
+  - doc_id: rbios_2026
+    title: Reserve Bank - Integrated Ombudsman Scheme, 2026
+    path: data/raw/manual/rbios_2026_scheme.pdf
+    format: pdf
+    source_url: https://rbidocs.rbi.org.in/rdocs/content/pdfs/SCHEME16012026_A.pdf
+    effective_date: 2026-07-01
+    domain_fields: {institution_type: rbi_regulated_entity, regulator: RBI}
+    notes: Applies to complaints received on or after 1 Jul 2026 (earlier ones stay under RB-IOS 2021).
+    applicability:
+      - {field: complaint_date, from_date: 2026-07-01}
+    split:
+      start: '^\s*1\.\s+Short Title'
+      drop: ['^\s*\d{1,2}\s*$']
+      heading: '^\s*(?P<key>Annex)\s*$'
+      unit: '^\s*(\d{1,2})\.\s+\S'
+
+  - doc_id: rbio_ar_2025_26
+    title: Annual Report of the Ombudsman Schemes of the Reserve Bank, 2025-26
+    path: data/raw/manual/rbio_annual_report_2025-26.pdf
+    format: pdf
+    source_url: https://rbi.org.in/scripts/PublicationsView.aspx?Id=24129
+    effective_date: 2026-12-02
+    flags: [statistics]
+    domain_fields: {institution_type: rbi_regulated_entity, regulator: RBI, period: FY2025-26}
+    notes: Complaint statistics; use for topic weighting and figure questions, not for rules.
+    split:
+      start: '^\s*1\.1\s+The Reserve Bank'
+      drop: ['^\s*Chapter \d+\s*$', '^\s*\d{1,3}\s*$']
+      unit: '^\s*(\d{1,2}\.\d{1,2})\s+[A-Z]'
+
+  - doc_id: upi_cc_2026
+    title: NPCI UPI Consolidated Circular v1.0 (18 Sep 2026)
+    path: data/raw/manual/upi_consolidated_circular_2026-09-18.pdf
+    format: pdf
+    source_url: https://www.npci.org.in/uploads/UPI_Consolidated_Circular_f9c023a0ef.pdf
+    effective_date: 2026-09-18
+    flags: [confidential_source]
+    domain_fields: {institution_type: upi_member, regulator: NPCI}
+    notes: Marked confidential by NPCI. Quotes stay short; raw file is not committed.
+    max_quote_sentences: 2
+    split:
+      start: '^\s*PART I:\s*PRELIMINARY\s*$'
+      drop: ['^\s*NPCI\s*/\s*UPI\s*/\s*CC', '^\s*Copyright ©', 'Page \|\s*\d+']
+      heading: '^\s*(?:PART [IVX]+\b.*|(?P<key>Annexure [A-Z])\b.*)$'
+      unit: '^\s*(\d{1,2}\.\d{1,2})\s+\S'
+
+  - doc_id: bimafaq
+    title: IRDAI Bima Bharosa - Frequently Asked Questions
+    path: data/raw/sources/txt/bimafaq.txt
+    format: txt
+    source_url: https://bimabharosa.irdai.gov.in/Home/FAQ
+    domain_fields: {institution_type: insurer, regulator: IRDAI}
+    split: {preset: irdai_web_faq}
+
+  - doc_id: complaint
+    title: IRDAI Policyholder - How to make a complaint
+    path: data/raw/sources/txt/complaint.txt
+    format: txt
+    source_url: https://policyholder.gov.in/how-to-make-a-complaint
+    domain_fields: {institution_type: insurer, regulator: IRDAI}
+    split:
+      start: '^How to make a complaint\s*$'
+      end: '^\s*Select Items\s*$'
+      unit: '^\s*(\d)\b'
+
+  - doc_id: regulations_2024
+    title: IRDAI (Protection of Policyholders' Interests, Operations and Allied Matters of Insurers) Regulations, 2024
+    path: data/raw/sources/irdai/regulations_2024.pdf
+    format: pdf
+    source_url: https://irdai.gov.in/web/guest/document-detail?documentId=4590885
+    effective_date: 2024-04-01
+    domain_fields: {institution_type: insurer, regulator: IRDAI, notified: 2024-03-20}
+    notes: Bilingual gazette; the English text starts at "1. Short Title". The Hindi half extracts garbled and is skipped.
+    exclude_sections: ['2', '7', '14', '21', '26', '36', '48']   # Hindi gazette header spliced in
+    split:
+      start: '^\s*1\.\s+Short Title, Applicability'
+      drop: ['GAZETTE OF INDIA', '^\s*\d{1,3}\s*$']
+      heading: '^\s*CHAPTER \d+\s*$'
+      unit: '^\s*(\d{1,2})\.\s+[A-Z(]'
+
+  - doc_id: master_circular_2024
+    title: IRDAI Master Circular on Protection of Policyholders' Interests (5 Sep 2024)
+    path: data/raw/sources/irdai/master_circular_2024.pdf
+    format: pdf
+    source_url: https://irdai.gov.in/document-detail?documentId=5625747
+    effective_date: 2024-09-05
+    domain_fields: {institution_type: insurer, regulator: IRDAI}
+    notes: Bilingual; English Section 1 starts at "Part A - Life Insurance Policies". Schedules (forms, tables) are excluded.
+    split:
+      start: '^\s*Part A\s*:\s*Life Insurance Policies\s*$'
+      drop: ['\|\s*पृ', '^\s*Page\s*\d*\s*$']
+      end: '^\s*SCHEDULE\s*A\b'
+      heading: '^\s*(?:(?P<key>(?i:Part [ABC]|Chapter[\s-]+[IVX]+))(?:\s*:.*|\s*)|(?P<sub>[IVX]{1,4})\s+[A-Z][a-z].{2,70})$'
+      unit: '^\s*(\d{1,2}(?:\.\d{1,2})?)\.?\s+[A-Z]'
+
+  - doc_id: handbook_motor
+    title: IRDAI Policyholder Handbook - Motor Insurance (2012)
+    path: data/raw/sources/irdai/handbook_motor.pdf
+    format: pdf
+    source_url: https://www.policyholder.gov.in/Motor_Handbook.aspx
+    flags: [definitions_only, ocr_text]
+    domain_fields: {institution_type: insurer, regulator: IRDAI}
+    split: {preset: irdai_handbook}
+
+  - doc_id: handbook_health
+    title: IRDAI Policyholder Handbook - Health Insurance (2012)
+    path: data/raw/sources/irdai/handbook_health.pdf
+    format: pdf
+    source_url: https://www.policyholder.gov.in/health_handbook.aspx
+    flags: [definitions_only, ocr_text]
+    domain_fields: {institution_type: insurer, regulator: IRDAI}
+    split: {preset: irdai_handbook}
+
+  - doc_id: handbook_life
+    title: IRDAI Policyholder Handbook - Life Insurance (2012)
+    path: data/raw/sources/irdai/handbook_life.pdf
+    format: pdf
+    source_url: https://policyholder.gov.in/life
+    flags: [definitions_only, ocr_text]
+    domain_fields: {institution_type: insurer, regulator: IRDAI}
+    split: {preset: irdai_handbook}
+
+  - doc_id: handbook_grievance
+    title: IRDAI Policyholder Handbook - Grievance Redressal System (2012)
+    path: data/raw/sources/irdai/handbook_grievance-redressal-system.pdf
+    format: pdf
+    source_url: https://policyholder.gov.in/grievance-redressal-system
+    flags: [definitions_only, ocr_text]
+    domain_fields: {institution_type: insurer, regulator: IRDAI}
+    split: {preset: irdai_handbook}

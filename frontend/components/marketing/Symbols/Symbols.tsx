@@ -1,36 +1,16 @@
-/** The logo mark and the pink flower, defined once and reused with <use>. Paths match design/logo. */
+/** Icons used across the page, defined once and reused with <use>: the logo mark, tick, cross and the flower. Copied from design/index.html. */
+const SYMBOLS =
+  '<symbol id="mark" viewBox="2 2 96 96"><g transform="rotate(45 50 50)"><g transform="rotate(0 50 50) translate(50 47) rotate(-45)"><path d="M0 0V-13.8A32.2 32.2 0 0 1 32.2 -46H46V-32.2A32.2 32.2 0 0 1 13.8 0z"/></g><g transform="rotate(90 50 50) translate(50 47) rotate(-45)"><path d="M0 0V-13.8A32.2 32.2 0 0 1 32.2 -46H46V-32.2A32.2 32.2 0 0 1 13.8 0z"/></g><g transform="rotate(180 50 50) translate(50 47) rotate(-45)"><path d="M0 0V-13.8A32.2 32.2 0 0 1 32.2 -46H46V-32.2A32.2 32.2 0 0 1 13.8 0z"/></g><g transform="rotate(270 50 50) translate(50 47) rotate(-45)"><path d="M0 0V-13.8A32.2 32.2 0 0 1 32.2 -46H46V-32.2A32.2 32.2 0 0 1 13.8 0z"/></g></g></symbol><symbol id="yes" viewBox="0 0 20 20"><path d="M4.500 10.500l3.700 3.700 7.300-8" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"/></symbol><symbol id="no" viewBox="0 0 20 20"><path d="M5.500 5.500l9 9M14.500 5.500l-9 9" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round"/></symbol><symbol id="fl" viewBox="-102 -102 204 204"><path d="M0 0C-15 -15 -36 -38 -34 -62C-32 -84 -13 -92 0 -101C13 -92 32 -84 34 -62C36 -38 15 -15 0 0Z" transform="rotate(0) scale(1)" fill="#e2e4e8"/><path d="M0 0C-15 -15 -36 -38 -34 -62C-32 -84 -13 -92 0 -101C13 -92 32 -84 34 -62C36 -38 15 -15 0 0Z" transform="rotate(144) scale(1)" fill="#e2e4e8"/><path d="M0 0C-15 -15 -36 -38 -34 -62C-32 -84 -13 -92 0 -101C13 -92 32 -84 34 -62C36 -38 15 -15 0 0Z" transform="rotate(216) scale(1)" fill="#e2e4e8"/><path d="M0 0C-15 -15 -36 -38 -34 -62C-32 -84 -13 -92 0 -101C13 -92 32 -84 34 -62C36 -38 15 -15 0 0Z" transform="rotate(288) scale(1)" fill="#e2e4e8"/><path d="M0 0C-15 -15 -36 -38 -34 -62C-32 -84 -13 -92 0 -101C13 -92 32 -84 34 -62C36 -38 15 -15 0 0Z" transform="rotate(72) scale(0.66)" fill="currentColor"/></symbol>';
+
 export function Symbols() {
   return (
-    <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden="true">
-      <symbol id="mark" viewBox="2 2 96 96">
-        <g transform="rotate(45 50 50)">
-          {[0, 90, 180, 270].map((r) => (
-            <g key={r} transform={`rotate(${r} 50 50) translate(50 47) rotate(-45)`}>
-              <path d="M0 0V-13.8A32.2 32.2 0 0 1 32.2 -46H46V-32.2A32.2 32.2 0 0 1 13.8 0z" />
-            </g>
-          ))}
-        </g>
-      </symbol>
-      <symbol id="fl" viewBox="-1 -3 102 102">
-        <g fill="#ff6fa3">
-          {[0, 120, 240].map((r) => (
-            <g key={r} transform={`rotate(${r} 50 50) translate(50 47) rotate(-45)`}>
-              <path d="M0 0V-10.2A23.8 23.8 0 0 1 23.8 -34H34V-23.8A23.8 23.8 0 0 1 10.2 0z" />
-            </g>
-          ))}
-        </g>
-        <circle cx="50" cy="50" r="6.5" fill="currentColor" />
-      </symbol>
-    </svg>
-  );
-}
-
-/** The small pink flower that marks a failure. */
-export function FailFlower() {
-  return (
-    <svg className="fl" aria-hidden="true">
-      <use href="#fl" />
-    </svg>
+    <svg
+      width="0"
+      height="0"
+      style={{ position: 'absolute' }}
+      aria-hidden="true"
+      dangerouslySetInnerHTML={{ __html: SYMBOLS }}
+    ></svg>
   );
 }
 

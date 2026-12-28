@@ -7,6 +7,7 @@ import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from trellis_core.errors import RunAbort
 from trellis_evals.domain.errors import TargetError
 from trellis_evals.domain.models import (
     CaseResult,
@@ -94,6 +95,8 @@ async def _safe_grade(
     """A crashing grader is a bug in Trellis, not in the model: record it as skipped."""
     try:
         result = await grader.grade(case, answer)
+    except RunAbort:
+        raise  # daily cap / paid tier: stop the run, don't record a skipped grade
     except Exception as exc:  # robustness boundary: one bad grader must not kill a run
         logger.exception("grader %s crashed on case %s", spec.type, case.id)
         result = GradeResult.skip(f"grader crashed: {type(exc).__name__}")

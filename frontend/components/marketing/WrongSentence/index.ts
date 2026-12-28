@@ -1,1 +1,0 @@
-export { WrongSentence } from './WrongSentence';

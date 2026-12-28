@@ -1,39 +1,39 @@
 'use client';
 
-import { useState } from 'react';
-import { NAV_LINKS, PLAN_CTA } from '@/content/site-content';
-import { useScrollFrame } from '@/hooks/useScrollFrame';
+import { useEffect, useRef } from 'react';
+import { onScrollFrame } from '@/lib/dom';
 import { Mark } from '../Symbols';
 
-/** Floating pill navigation. Highlights the section in view until the planner arrives. */
+/** The dark menu tab hanging from the frame: mark left, section links centred, button right.
+ *  The current section's link gets a light grey pill, until the planner arrives. */
 export function Nav() {
-  const [current, setCurrent] = useState<string | null>(null);
-  useScrollFrame(() => {
-    let cur: string | null = null;
-    for (const { href } of NAV_LINKS) {
-      const t = document.querySelector(href);
-      if (t && t.getBoundingClientRect().top < innerHeight * 0.45) cur = href;
-    }
-    const plan = document.getElementById('plan');
-    setCurrent(plan && plan.getBoundingClientRect().top > innerHeight * 0.45 ? cur : null);
-  });
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const ac = new AbortController();
+    onScrollFrame(() => {
+    const H = innerHeight, ks = [...ref.current!.querySelectorAll<HTMLAnchorElement>('.k')];
+    let cur: HTMLAnchorElement | null = null;
+    for (const a of ks) if (document.querySelector(a.hash)!.getBoundingClientRect().top < H * .45) cur = a;
+    ks.forEach(a => a.classList.toggle('on', a === cur && document.getElementById('plan')!.getBoundingClientRect().top > H * .45));
+    }, ac.signal);
+    return () => ac.abort();
+  }, []);
   return (
-    <header className="nav">
+    <header className="nav" ref={ref}>
       <a href="#top" aria-label="Home">
         <Mark />
       </a>
-      {NAV_LINKS.map(({ href, label }) => (
-        <a
-          key={href}
-          className={current === href ? 'k on' : 'k'}
-          href={href}
-          aria-current={current === href ? 'location' : undefined}
-        >
-          {label}
-        </a>
-      ))}
+      <nav className="nl" aria-label="Sections">
+        <a className="k" href="#see">See it work</a>
+        <a className="k" href="#how">Why AI fails</a>
+        <a className="k" href="#products">Products</a>
+        <a className="k" href="#steps">How it works</a>
+      </nav>
       <a className="btn s" href="#plan">
-        {PLAN_CTA}
+        <span>Plan an eval</span>
+        <i aria-hidden="true">
+          <svg viewBox="0 0 20 20"><path d="M6 6l8 8M14 7.5V14H7.5" /></svg>
+        </i>
       </a>
     </header>
   );

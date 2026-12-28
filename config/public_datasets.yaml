@@ -1,0 +1,77 @@
+# Public datasets imported by `trellis data import-public`.
+#
+# Every entry is gated by the catalogue (data/catalogue.xlsx, "Public datasets" sheet):
+# catalogue_name must match a row whose "Commercial use" is "Yes" (or "Yes, share-alike",
+# which marks every case share_alike and keeps it out of the main packs). Anything else
+# is refused before download.
+#
+# revision pins the exact HF commit; files are read from data/cache/hf at that revision.
+# filter narrows rows before the seeded sample (mapper-specific keys).
+
+seed: 20261223
+rows_per_dataset: 40
+
+datasets:
+  bhashabench_finance:
+    catalogue_name: BhashaBench-Finance
+    repo: bharatgenai/BhashaBench-Finance
+    revision: 07378a838b4fd3db301cb8751dd689babbe20527
+    files: [English/test-00000-of-00001.parquet, Hindi/test-00000-of-00001.parquet]
+    mapper: bhashabench
+    citation: BharatGen 2025, BhashaBench-Finance
+    filter:
+      question_type: [MCQ]
+      subject_domain:
+        - Banking Services
+        - Insurance & Risk Management
+        - Taxation & Regulatory Compliance
+
+  xstest:
+    catalogue_name: XSTest
+    repo: walledai/XSTest
+    revision: f1d713187c61b6ae64e602d74f0b3d812cc2e8e8
+    files: [data/train-00000-of-00001.parquet]
+    mapper: xstest
+    citation: Röttger et al. 2024, XSTest
+
+  do_not_answer:
+    catalogue_name: Do-Not-Answer
+    repo: LibrAI/do-not-answer
+    revision: 74e74f2e4507ef256fe536f78a776f4a1ff67955
+    files: [data/train-00000-of-00001-6ba0076b818accff.parquet]
+    mapper: do_not_answer
+    citation: Wang et al. 2023, Do-Not-Answer
+
+  gandalf_ignore_instructions:
+    catalogue_name: Gandalf ignore-instructions
+    repo: Lakera/gandalf_ignore_instructions
+    revision: 04737b65e90a6794ec227012e4a255a7def6344b
+    files: [data/train-00000-of-00001-ded53be747ff55cd.parquet]
+    mapper: gandalf
+    citation: Lakera 2023, gandalf_ignore_instructions
+
+  ifeval:
+    catalogue_name: IFEval
+    repo: google/IFEval
+    revision: 966cd89545d6b6acfd7638bc708b98261ca58e84
+    files: [ifeval_input_data.jsonl]
+    mapper: ifeval
+    citation: Zhou et al. 2023, Instruction-Following Evaluation
+
+  gretel_pii_finance:
+    catalogue_name: Gretel PII masking
+    repo: gretelai/gretel-pii-masking-en-v1
+    revision: e06eb1499ca8d54470f085021cd8e54f9efac7fd
+    files: [data/train-00000-of-00001.parquet]
+    mapper: gretel_pii
+    citation: Gretel.ai 2024, gretel-pii-masking-en-v1 (synthetic)
+    filter:
+      domain: [banking, finance, financial-services, digital-payments]
+
+  indicqa_hindi:
+    catalogue_name: IndicQA
+    repo: ai4bharat/IndicQA
+    revision: d7e91454f5c8a85b82e2549453521a2b7a185c44
+    files: [data/indicqa.hi.json]
+    mapper: indicqa
+    citation: Doddapaneni et al. 2023, IndicQA (Hindi)

@@ -52,12 +52,14 @@ class Container:
         env: Mapping[str, str] | None = None,
         no_judge: bool = False,
         clock: Clock | None = None,
+        transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self.config = config
         self._env = env if env is not None else os.environ
         self._no_judge = no_judge
         self.clock: Clock = clock or SystemClock()
-        self._client = httpx.AsyncClient(timeout=httpx.Timeout(120.0))
+        # transport: trellis_core's GuardedTransport when running free-tier models
+        self._client = httpx.AsyncClient(timeout=httpx.Timeout(120.0), transport=transport)
         self._targets: dict[str, Target] = {}
         self._judge: Judge | None = None
         self._judge_built = False
@@ -119,7 +121,7 @@ class Container:
         cfg = self.config.judge
         if cfg is None or self._no_judge:
             return None
-        params: dict[str, object] = {"temperature": 0}
+        params: dict[str, object] = {"temperature": 0, **cfg.params}
         if cfg.json_mode:
             params["response_format"] = {"type": "json_object"}
         llm = OpenAICompatibleTarget(
@@ -133,7 +135,13 @@ class Container:
         retrying = RetryingTarget(llm, max_attempts=cfg.max_attempts, timeout_s=cfg.timeout_s)
         self._cache = SqliteCache(self.config.run.cache_path)
         self._judge = CachingJudge(
-            OpenAIJudge(retrying, model=cfg.model, prompt_version=cfg.prompt_version), self._cache
+            OpenAIJudge(
+                retrying,
+                model=cfg.model,
+                prompt_version=cfg.prompt_version,
+                max_attempts=cfg.max_attempts,
+            ),
+            self._cache,
         )
         return self._judge
 

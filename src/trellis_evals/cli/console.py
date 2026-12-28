@@ -6,6 +6,7 @@ from rich.console import Console
 from rich.progress import BarColumn, MofNCompleteColumn, Progress, TextColumn, TimeElapsedColumn
 from rich.table import Table
 
+from trellis_evals.adapters.reporting._view import ci as _ci
 from trellis_evals.adapters.reporting._view import ms, pct, usd
 from trellis_evals.domain.enums import Verdict
 from trellis_evals.domain.models import CaseResult
@@ -14,6 +15,7 @@ from trellis_evals.domain.reports import AgreementStats, ComparisonResult, RunSu
 console = Console()
 SUMMARY_COLUMNS = (
     "Pass rate",
+    "95% CI",
     "Pass",
     "Fail",
     "Err",
@@ -74,6 +76,7 @@ def summary_table(summary: RunSummary) -> Table:
         table.add_row(
             t.target,
             pct(o.pass_rate),
+            _ci(o),
             str(o.passed),
             str(o.failed),
             str(o.errors),

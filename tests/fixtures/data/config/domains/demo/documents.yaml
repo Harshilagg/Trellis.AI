@@ -1,0 +1,25 @@
+# A tiny fake domain proving nothing in trellis_data is BFSI-specific.
+region: testland
+split_presets:
+  numbered:
+    start: '^Rules of the Demo Library$'
+    end: '^Back to top$'
+    drop: ['^\s*Menu\s*$']
+    heading: '^\s*(?:Part [IVX]+\b.*|(?P<key>Appendix [A-Z])\b.*)$'
+documents:
+  - doc_id: library_rules
+    title: Demo Library Rules
+    path: data/raw/library_rules.txt
+    format: txt
+    source_url: https://example.org/library-rules
+    effective_date: 2030-01-01
+    domain_fields: {venue: library}
+    split: {preset: numbered}
+  - doc_id: cafe_faq
+    title: Demo Cafe FAQ
+    path: data/raw/cafe_faq.html
+    format: html
+    flags: [definitions_only]
+    domain_fields: {venue: cafe}
+    split:
+      unit: '^\s*Q(\d+)\.\s'

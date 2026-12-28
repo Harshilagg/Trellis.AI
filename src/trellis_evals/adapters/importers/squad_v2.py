@@ -16,6 +16,7 @@ SOURCE = DatasetSource(
     hf_id="rajpurkar/squad_v2",
     license="CC-BY-SA-4.0",
     citation="Rajpurkar et al. 2018, Know What You Don't Know",
+    share_alike=True,
 )
 SYSTEM = (
     "Answer using only the provided context. If the context does not contain the "
