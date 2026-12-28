@@ -1,0 +1,535 @@
+"""Everything kept in the client store. Each record belongs to one organisation."""
+
+from __future__ import annotations
+
+import re
+import uuid
+from datetime import datetime
+from enum import StrEnum
+from typing import Annotated, Any, Literal
+from urllib.parse import urlsplit
+
+from pydantic import Field, field_validator, model_validator
+
+from trellis_core.config.logs import SECRET_SHAPES
+from trellis_core.domain.cases import Frozen
+from trellis_core.domain.enums import Verdict
+from trellis_core.targets._traces import TRACE_KEY
+
+
+def new_id(prefix: str) -> str:
+    """A random id such as run_3f9c0a1b2c4d."""
+    return f"{prefix}_{uuid.uuid4().hex[:12]}"
+
+
+Name = Annotated[str, Field(min_length=1, max_length=100)]
+
+
+# ---------------------------------------------------------------- organisation
+
+
+class OrgSettings(Frozen):
+    """What a client decides about their data."""
+
+    retention_days: int = Field(default=30, ge=1, le=365)  # for answers and traces
+    # Send this organisation's questions and answers to outside models (the judge, or models
+    # chosen for a run). Off until the client agrees: free tiers may keep what they are sent.
+    allow_external_models: bool = False
+
+
+class Org(Frozen):
+    """One client."""
+
+    id: str
+    name: Name
+    settings: OrgSettings = OrgSettings()
+    created_at: datetime
+
+
+class User(Frozen):
+    """Someone who can sign in."""
+
+    id: str
+    org_id: str
+    name: Name
+    password_hash: str
+
+
+class Token(Frozen):
+    """A sign-in session or an API token. Only its hash is stored."""
+
+    id: str
+    org_id: str
+    kind: Literal["session", "api"]
+    name: str
+    created_at: datetime
+    expires_at: datetime | None = None
+
+
+class Context(Frozen):
+    """Who is asking. Every service call takes one."""
+
+    org_id: str
+    actor: str
+
+
+# ---------------------------------------------------------------- targets
+
+
+class TargetKind(StrEnum):
+    """What the system is. It decides warnings and retries, not how it is called."""
+
+    MODEL = "model"
+    CHATBOT = "chatbot"
+    RAG = "rag"
+    AGENT = "agent"
+    MCP = "mcp"
+
+
+ACTS = frozenset({TargetKind.AGENT, TargetKind.MCP})  # may change things when asked
+
+
+class Environment(StrEnum):
+    """Whether real customers use it."""
+
+    TEST = "test"
+    PRODUCTION = "production"
+
+
+class RequestFormat(StrEnum):
+    """How a question is sent."""
+
+    OPENAI = "openai"
+    CUSTOM = "custom"
+
+
+SLOTS = ("question", "history", "session_id", "system_prompt", "context")
+SLOT = re.compile(r"\{(\w+)\}")
+HEADER = re.compile(r"^[A-Za-z0-9-]+$")
+
+
+def slots_in(template: Any) -> set[str]:
+    """Every {slot} named anywhere in a request template."""
+    if isinstance(template, dict):
+        return set().union(*(slots_in(v) for v in template.values()))
+    if isinstance(template, list):
+        return set().union(*(slots_in(v) for v in template))
+    return set(SLOT.findall(template)) if isinstance(template, str) else set()
+
+
+class TargetInput(Frozen):
+    """How to reach a client's AI system. The key is sent separately and never returned."""
+
+    name: Name
+    kind: TargetKind = TargetKind.CHATBOT
+    environment: Environment = Environment.TEST
+    url: str = Field(max_length=2000)
+    method: Literal["GET", "POST", "PUT", "PATCH"] = "POST"
+    auth_header: str | None = "Authorization"
+    auth_prefix: str = "Bearer "  # put before the key, only in the Authorization header
+    request_format: RequestFormat = RequestFormat.OPENAI
+    model: str | None = None  # OpenAI format: the model name to ask for
+    request_template: dict[str, Any] | None = None  # custom format
+    answer_path: str | None = None  # custom format, e.g. $.data.reply
+    trace_path: str | None = None  # OpenAI format: trellis_trace unless set
+    timeout_s: float = Field(default=60.0, gt=0, le=600)
+    daily_request_cap: int = Field(default=500, ge=1, le=100_000)
+    system_prompt: str | None = None
+    context: str | None = None
+    store_traces: bool = True
+
+    @field_validator("url")
+    @classmethod
+    def _plain_url(cls, url: str) -> str:
+        parts = urlsplit(url)
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            raise ValueError("give a full http:// or https:// address")
+        if parts.username or parts.password:
+            raise ValueError("don't put a user name or password in the address")
+        return url
+
+    @field_validator("auth_header")
+    @classmethod
+    def _header_name(cls, header: str | None) -> str | None:
+        if header is not None and not HEADER.match(header):
+            raise ValueError("a header name has only letters, digits and hyphens")
+        return header
+
+    @model_validator(mode="after")
+    def _complete(self) -> TargetInput:
+        text = f"{self.url} {self.request_template} {self.system_prompt} {self.context}"
+        if SECRET_SHAPES.search(text):
+            raise ValueError("this contains something like a key; put it in the key field instead")
+        if self.request_format is RequestFormat.OPENAI:
+            if not self.model:
+                raise ValueError("the OpenAI format needs a model name")
+            if self.method != "POST":
+                raise ValueError("the OpenAI format uses POST")
+            return self
+        if not self.request_template or not self.answer_path:
+            raise ValueError("a custom format needs request_template and answer_path")
+        slots = slots_in(self.request_template)
+        if "question" not in slots:
+            raise ValueError("request_template needs a {question} slot")
+        if unknown := sorted(slots - set(SLOTS)):
+            raise ValueError(f"unknown slots {unknown}; use {', '.join(SLOTS)}")
+        for slot in ("system_prompt", "context"):
+            if getattr(self, slot) and slot not in slots:
+                raise ValueError(f"{slot} is set, but request_template has no {{{slot}}} slot")
+        return self
+
+    def has_slot(self, slot: str) -> bool:
+        """Whether this part of a request reaches the system."""
+        if self.request_format is RequestFormat.OPENAI:
+            return True
+        return slot in slots_in(self.request_template)
+
+    @property
+    def keeps_conversation(self) -> bool:
+        """Whether a second turn can refer to the first."""
+        return self.has_slot("history") or self.has_slot("session_id")
+
+    @property
+    def trace_at(self) -> str | None:
+        """Where to look for a trace."""
+        if self.request_format is RequestFormat.OPENAI:
+            return self.trace_path or TRACE_KEY
+        return self.trace_path
+
+
+class Target(TargetInput):
+    """A stored target."""
+
+    id: str
+    org_id: str
+    has_key: bool = False
+    created_at: datetime
+    updated_at: datetime
+
+
+class ConnectionTest(Frozen):
+    """What happened when Trellis said hello."""
+
+    ok: bool
+    reason: str  # plain words
+    status_code: int | None = None
+    answer: str | None = None
+    has_trace: bool = False
+    raw_reply: str | None = None  # secrets removed, long replies cut
+    latency_ms: float = 0.0
+
+
+# ---------------------------------------------------------------- client packs
+
+
+class ClientPack(Frozen):
+    """A client's own collection of cases."""
+
+    id: str
+    org_id: str
+    name: Name
+    created_at: datetime
+
+
+class PackVersion(Frozen):
+    """The accepted cases of a pack at one moment. Never changed."""
+
+    pack_id: str
+    org_id: str
+    version: int = Field(ge=1)
+    fingerprint: str
+    cases: int
+    created_at: datetime
+
+
+# ---------------------------------------------------------------- runs
+
+
+class TrellisChoice(Frozen):
+    """Trellis cases to use: a sector, or part of one."""
+
+    sector: str
+    subsector: str | None = None
+    task: str | None = None
+
+
+class PackChoice(Frozen):
+    """A client pack. Without a version, its accepted cases as they are now."""
+
+    pack_id: str
+    version: int | None = Field(default=None, ge=1)
+
+
+class CatalogueRow(Frozen):
+    """One task of the Trellis catalogue."""
+
+    sector: str
+    subsector: str
+    task: str
+    status: str  # active, or later (planned)
+    cases: int  # that a client can run
+
+    @property
+    def is_gap(self) -> bool:
+        """Nothing to run here yet."""
+        return self.cases == 0
+
+
+class ModelInfo(Frozen):
+    """A free model and what is left of its budget."""
+
+    name: str
+    maker: str
+    provider: str
+    key: str  # the name of the variable that holds the key
+    limit: int  # requests a day
+    left: int
+    provider_limit: int | None = None  # shared by all models of the provider
+    provider_left: int | None = None
+
+
+class RunSpec(Frozen):
+    """What to run. Exactly one of target_id and models."""
+
+    target_id: str | None = None
+    models: list[str] = Field(default_factory=list, max_length=10)
+    trellis: list[TrellisChoice] = Field(default_factory=list)
+    client_pack: PackChoice | None = None
+    max_cases: int | None = Field(default=None, ge=1)
+    repeats: int = Field(default=1, ge=1, le=10)
+    judge: bool = False
+    system_prompt: str | None = None  # instead of the target's own
+    context: str | None = None  # instead of the target's own
+    release_label: str | None = Field(default=None, max_length=100)
+
+    @model_validator(mode="after")
+    def _one_subject(self) -> RunSpec:
+        if bool(self.target_id) == bool(self.models):
+            raise ValueError("choose one target, or one or more models")
+        if len(set(self.models)) != len(self.models):
+            raise ValueError("a model is listed twice")
+        if not self.trellis and self.client_pack is None:
+            raise ValueError("choose Trellis cases, a client pack, or both")
+        return self
+
+
+class RequestEstimate(Frozen):
+    """Requests to one system, and how they fit its daily limit."""
+
+    name: str
+    key: str  # the name of the variable that holds the key, never the key
+    purpose: Literal["target", "model", "judge"]
+    requests: int
+    left_today: int
+    daily_limit: int
+    days: int  # 1 = fits in what is left today
+
+
+class Estimate(Frozen):
+    """What a run will take. Retries can add a few requests."""
+
+    cases: int
+    answers: int
+    requests: list[RequestEstimate]
+    days: int
+    in_words: str
+    warnings: list[str] = Field(default_factory=list)
+
+
+class JobState(StrEnum):
+    """Where a run is."""
+
+    QUEUED = "queued"
+    RUNNING = "running"
+    PAUSED = "paused_for_quota"
+    DONE = "done"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
+OPEN_STATES = frozenset({JobState.QUEUED, JobState.RUNNING, JobState.PAUSED})
+
+
+class Run(Frozen):
+    """One run and the frozen facts it was started with."""
+
+    id: str
+    org_id: str
+    spec: RunSpec
+    subjects: list[str]  # names shown in results: the target, or the models
+    pack_name: str
+    fingerprint: str  # two runs with the same one asked exactly the same cases
+    cases: int
+    answers: int  # cases x repeats x subjects
+    system_prompt: str | None = None
+    created_at: datetime
+
+
+class Job(Frozen):
+    """The work of a run, as the worker sees it."""
+
+    id: str
+    org_id: str
+    run_id: str
+    state: JobState = JobState.QUEUED
+    message: str = ""  # why it is paused or failed, in plain words
+    resume_at: datetime | None = None
+    total: int = 0
+    done: int = 0
+    errors: int = 0
+    created_at: datetime
+    started_at: datetime | None = None  # of the current stretch of work
+    done_at_start: int = 0
+    finished_at: datetime | None = None
+
+
+class Progress(Frozen):
+    """A job as shown to a client."""
+
+    state: JobState
+    message: str
+    next_step: str
+    total: int
+    done: int
+    errors: int
+    resume_at: datetime | None = None
+    estimated_finish: datetime | None = None
+
+
+class RunView(Frozen):
+    """A run with its progress."""
+
+    run: Run
+    progress: Progress
+
+
+# ---------------------------------------------------------------- results
+
+
+class Score(Frozen):
+    """A pass rate and its margin of error."""
+
+    passed: int
+    decided: int
+    failed: int
+    errors: int
+    skipped: int
+    pass_rate: float | None
+    low: float | None  # 95% Wilson interval
+    high: float | None
+
+
+class SubjectScore(Frozen):
+    """One target or model in a run."""
+
+    subject: str
+    overall: Score
+    by: dict[str, dict[str, Score]]  # task, subsector, language, difficulty, behaviour
+    latency_p50_ms: float | None = None
+
+
+class Results(Frozen):
+    """The outcome of a run so far."""
+
+    run_id: str
+    complete: bool
+    release_label: str | None
+    subjects: list[SubjectScore]
+
+
+class GradeView(Frozen):
+    """One check."""
+
+    grader: str
+    outcome: Verdict
+    reason: str
+
+
+class CaseView(Frozen):
+    """One case and everything known about its answer."""
+
+    case_id: str
+    subject: str
+    repeat: int
+    verdict: Verdict
+    question: str
+    expected_answer: str = ""
+    reference: str = ""
+    quotes: list[str] = Field(default_factory=list)
+    answer: str | None = None
+    error: str | None = None
+    grades: list[GradeView] = Field(default_factory=list)
+    transcript: list[dict[str, str]] | None = None
+    trace: dict[str, Any] | None = None
+    tags: dict[str, str] = Field(default_factory=dict)
+
+
+class Flip(Frozen):
+    """A case whose verdict differs between two runs."""
+
+    case_id: str
+    before: Verdict
+    after: Verdict
+
+
+class RunComparison(Frozen):
+    """Two runs, compared only on the cases both of them asked."""
+
+    before: str
+    after: str
+    subject_before: str
+    subject_after: str
+    cases_compared: int
+    cases_left_out: int  # only in one run, changed since, or without a verdict
+    score_before: Score
+    score_after: Score
+    fixed: list[Flip]
+    broken: list[Flip]
+    p_value: float
+    gap_is_real: bool
+    in_words: str
+
+
+class HistoryPoint(Frozen):
+    """One finished run of a target or model."""
+
+    run_id: str
+    release_label: str | None
+    created_at: datetime
+    pack_name: str
+    fingerprint: str  # only points with the same one can be compared directly
+    score: Score
+
+
+class Report(Frozen):
+    """An exported report."""
+
+    id: str
+    org_id: str
+    run_id: str
+    format: Literal["html", "json"]
+    created_at: datetime
+
+
+# ---------------------------------------------------------------- audit
+
+
+class AuditEvent(Frozen):
+    """Something a person or script did."""
+
+    org_id: str
+    at: datetime
+    actor: str
+    action: str
+    detail: dict[str, str] = Field(default_factory=dict)
+
+
+class Deleted(Frozen):
+    """What a deletion removed."""
+
+    targets: int
+    packs: int
+    cases: int
+    runs: int
+    answers: int
+    reports: int

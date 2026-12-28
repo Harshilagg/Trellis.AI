@@ -9,7 +9,7 @@ from trellis_core.domain.enums import Verdict
 from trellis_core.domain.errors import ConfigError, ModelSkipped, RunAbort
 from trellis_core.domain.reports import RunManifest, RunSummary
 from trellis_core.domain.results import CaseKey, CaseResult, JudgeIdentity
-from trellis_core.engine.case_executor import CaseExecutor, PreparedCase, grade_answer
+from trellis_core.engine.case_executor import CaseExecutor, PreparedCase, finish_grades
 from trellis_core.engine.validate_pack import ValidatePack
 from trellis_core.ports.evaluation import (
     Clock,
@@ -208,7 +208,7 @@ class RunEvaluation:
     async def _one_result(self, job: _Job, system_prompt: str | None) -> CaseResult:
         if job.saved is None:
             return await self._executor.execute(job.prepared, job.target, job.repeat, system_prompt)
-        grades = await grade_answer(job.prepared, job.saved.answer or "", job.saved.trace)
+        grades = await finish_grades(job.prepared, job.saved)
         return job.saved.model_copy(update={"grades": grades})
 
     def plan(self, request: RunRequest) -> dict[str, tuple[int, int]]:
@@ -234,7 +234,8 @@ class RunEvaluation:
                     key = CaseKey(case_id=item.case.id, target=name, repeat=repeat)
                     before = earlier.get(key)
                     if before is None or not is_done(before):
-                        calls += before is None or before.error is not None
+                        if before is None or before.error is not None:
+                            calls += item.case.turns
                         judge += judged
             planned[name] = (calls, judge)
         return planned

@@ -20,6 +20,7 @@ from trellis_core.domain.enums import Category, Verdict
 from trellis_core.domain.traces import Trace
 
 __all__ = [
+    "SESSION_KEY",
     "CaseKey",
     "CaseResult",
     "Frozen",
@@ -40,6 +41,7 @@ __all__ = [
 ]
 
 
+SESSION_KEY = "session_id"  # request metadata: the same value in every turn of a conversation
 JUDGE_ERROR_PREFIX = "judge error"  # start of the reason when a judge call failed
 
 
@@ -129,6 +131,7 @@ class CaseResult(Frozen):
     cost_usd: float | None = None
     grades: list[GraderOutcome] = Field(default_factory=list)
     trace: Trace | None = None
+    transcript: list[Message] | None = None  # the whole conversation, for multi-turn cases
     started_at: datetime
 
     @model_validator(mode="after")

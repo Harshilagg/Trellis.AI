@@ -64,11 +64,25 @@ class TestCase(Frozen):
     id: str = Field(min_length=1)
     category: Category
     input: str | list[Message]
+    follow_ups: list[str] = Field(default_factory=list)  # said one by one, after each answer
     system: str | None = None
     context: list[str] = Field(default_factory=list)
     tools: list[ToolSpec] | None = None
     graders: list[GraderSpec] = Field(min_length=1)
     metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @model_serializer(mode="wrap")
+    def _omit_default(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """Write `follow_ups` only when set, so hashes of single-turn cases stay the same."""
+        data: dict[str, Any] = handler(self)
+        if not self.follow_ups:
+            data.pop("follow_ups", None)
+        return data
+
+    @property
+    def turns(self) -> int:
+        """Requests one run of this case takes."""
+        return 1 + len(self.follow_ups)
 
     def messages(self) -> list[Message]:
         """Return the full chat transcript (system + user turns) for this case."""
@@ -83,9 +97,11 @@ class TestCase(Frozen):
 
     def input_text(self) -> str:
         """Return the input as plain text, for reports and judge prompts."""
-        if isinstance(self.input, str):
+        if isinstance(self.input, str) and not self.follow_ups:
             return self.input
-        return "\n".join(f"{m.role}: {m.content}" for m in self.input)
+        said = [Message(role=Role.USER, content=t) for t in self.follow_ups]
+        first = self.messages()[1 if self.system else 0 :]
+        return "\n".join(f"{m.role}: {m.content}" for m in [*first, *said])
 
 
 class TestPack(Frozen):

@@ -1,0 +1,304 @@
+"""Plan, start and follow runs."""
+
+from __future__ import annotations
+
+import hashlib
+from dataclasses import dataclass
+from datetime import timedelta
+
+from pydantic import ValidationError
+
+from trellis_app.domain.client_cases import JUDGE, fingerprint
+from trellis_app.domain.errors import Conflict, Invalid
+from trellis_app.domain.estimates import days_needed, for_models, in_words
+from trellis_app.domain.models import (
+    ACTS,
+    OPEN_STATES,
+    CatalogueRow,
+    Context,
+    Environment,
+    Estimate,
+    Job,
+    JobState,
+    ModelInfo,
+    Progress,
+    RequestEstimate,
+    Run,
+    RunSpec,
+    RunView,
+    Target,
+    new_id,
+)
+from trellis_app.ports import CaseLibrary, ClientStore, ModelBudgets
+from trellis_app.services.audit import Audit
+from trellis_app.services.packs import PackService
+from trellis_core.domain.cases import TestCase, TestPack
+from trellis_core.ports.evaluation import Clock
+
+WORKER_SILENT = timedelta(seconds=60)
+
+
+@dataclass(frozen=True)
+class _Plan:
+    """A checked run spec."""
+
+    target: Target | None
+    models: list[ModelInfo]
+    cases: list[TestCase]
+    pack_name: str
+    system_prompt: str | None
+
+
+class RunService:
+    """Turns a RunSpec into a queued job. The worker does the rest."""
+
+    def __init__(
+        self,
+        store: ClientStore,
+        packs: PackService,
+        library: CaseLibrary,
+        budgets: ModelBudgets,
+        audit: Audit,
+        clock: Clock,
+    ) -> None:
+        self._store = store
+        self._packs = packs
+        self._library = library
+        self._budgets = budgets
+        self._audit = audit
+        self._clock = clock
+
+    # ------------------------------------------------------------ what can be chosen
+
+    def catalogue(self) -> list[CatalogueRow]:
+        """Trellis' tasks, with the number of cases a client can run."""
+        return self._library.catalogue()
+
+    def models(self) -> list[ModelInfo]:
+        """The free models, with what is left today."""
+        return self._budgets.models()
+
+    def judge(self) -> ModelInfo | None:
+        """The judge, with what is left today."""
+        return self._budgets.judge()
+
+    # ------------------------------------------------------------ planning
+
+    def _plan(self, ctx: Context, spec: RunSpec) -> _Plan:
+        target = self._store.target(ctx.org_id, spec.target_id) if spec.target_id else None
+        cases, names = self._choose_cases(ctx, spec)
+        system_prompt = spec.system_prompt or (target.system_prompt if target else None)
+        context = spec.context or (target.context if target else None)
+        if target is not None:
+            for slot, value in (("system_prompt", system_prompt), ("context", context)):
+                if value and not target.has_slot(slot):
+                    raise Invalid(f"this target's request_template has no {{{slot}}} slot")
+            if not target.keeps_conversation and any(c.follow_ups for c in cases):
+                raise Invalid(
+                    "some cases have several turns, but this target's request_template has no "
+                    "{history} or {session_id} slot, so it can't follow a conversation"
+                )
+        if context:
+            cases = [c.model_copy(update={"context": [context, *c.context]}) for c in cases]
+        known = {m.name: m for m in self._budgets.models()} if spec.models else {}
+        if unknown := [m for m in spec.models if m not in known]:
+            raise Invalid(f"unknown models: {', '.join(unknown)}")
+        return _Plan(
+            target, [known[m] for m in spec.models], cases, " + ".join(names), system_prompt
+        )
+
+    def _choose_cases(self, ctx: Context, spec: RunSpec) -> tuple[list[TestCase], list[str]]:
+        cases: list[TestCase] = []
+        names: list[str] = []
+        if spec.client_pack is not None:
+            pack = self._packs.get(ctx, spec.client_pack.pack_id)
+            version = spec.client_pack.version
+            if version is None:
+                cases += self._packs.accepted(ctx, pack.id)
+            else:
+                cases += self._packs.version_cases(ctx, pack.id, version)
+            names.append(pack.name)
+        if spec.trellis:
+            found = self._library.choose(spec.trellis)
+            if not found:
+                raise Invalid(
+                    "Trellis has no cases there yet; choose another part of the catalogue"
+                )
+            cases += found
+            wanted = (
+                ".".join(p for p in (c.sector, c.subsector, c.task) if p) for c in spec.trellis
+            )
+            names.append(f"Trellis {', '.join(wanted)}")
+        if spec.max_cases is not None and len(cases) > spec.max_cases:
+            # the same spread-out sample every time, not just the first topics
+            ranked = sorted(cases, key=lambda c: hashlib.sha256(c.id.encode()).hexdigest())
+            keep = {c.id for c in ranked[: spec.max_cases]}
+            cases = [c for c in cases if c.id in keep]
+        try:
+            TestPack(name="check", cases=cases)
+        except ValidationError:
+            raise Invalid("a client case has the same id as a Trellis case; rename it") from None
+        return cases, names
+
+    def _outside(self, spec: RunSpec, plan: _Plan) -> list[str]:
+        """Outside models that would be sent this client's own questions or answers."""
+        names = [m.name for m in plan.models] if spec.client_pack is not None else []
+        judge = self._budgets.judge() if spec.judge else None
+        if judge is not None and (plan.target is not None or spec.client_pack is not None):
+            names.append(judge.name)
+        return names
+
+    def estimate(self, ctx: Context, spec: RunSpec) -> Estimate:
+        """What the run would take. Sends nothing."""
+        return self._estimate(ctx, spec, self._plan(ctx, spec))
+
+    def _estimate(self, ctx: Context, spec: RunSpec, plan: _Plan) -> Estimate:
+        requests = sum(c.turns for c in plan.cases) * spec.repeats
+        judged = sum(g.type == JUDGE for c in plan.cases for g in c.graders) * spec.repeats
+        lines: list[RequestEstimate] = []
+        warnings: list[str] = []
+        subjects = len(plan.models) or 1
+        if plan.target is not None:
+            t = plan.target
+            used = self._store.requests_today(ctx.org_id, t.id, self._clock.now())
+            left = max(0, t.daily_request_cap - used)
+            lines.append(
+                RequestEstimate(
+                    name=t.name, key="your key" if t.has_key else "no key", purpose="target",
+                    requests=requests, left_today=left, daily_limit=t.daily_request_cap,
+                    days=days_needed(requests, left, t.daily_request_cap),
+                )
+            )  # fmt: skip
+            if t.environment is Environment.PRODUCTION:
+                warnings.append(f"{t.name} is a production system: it gets {requests} requests")
+            if t.kind in ACTS:
+                warnings.append(f"{t.name} can act: use test accounts, not real customers' data")
+        judge = self._budgets.judge() if spec.judge else None
+        if spec.judge and judge is None:
+            raise Invalid("no judge is configured; run without it")
+        planned = [(m, requests, "model") for m in plan.models]
+        if judge is not None and judged:
+            planned.append((judge, judged * subjects, "judge"))
+        lines += for_models(planned)  # type: ignore[arg-type]
+        if not spec.judge and (
+            skipped := sum(all(g.type == JUDGE for g in c.graders) for c in plan.cases)
+        ):
+            warnings.append(f"{skipped} cases can only be graded by the judge and will be skipped")
+        if outside := self._outside(spec, plan):
+            what = "questions" if not spec.judge else "questions and answers"
+            warnings.append(f"your {what} will be sent to outside models: {', '.join(outside)}")
+        answers = len(plan.cases) * spec.repeats * subjects
+        return Estimate(
+            cases=len(plan.cases), answers=answers, requests=lines,
+            days=max(line.days for line in lines), in_words=in_words(answers, lines),
+            warnings=warnings,
+        )  # fmt: skip
+
+    # ------------------------------------------------------------ running
+
+    def start(self, ctx: Context, spec: RunSpec) -> RunView:
+        """Freeze the cases and queue the run."""
+        plan = self._plan(ctx, spec)
+        self._estimate(ctx, spec, plan)  # the same checks as the estimate the client saw
+        outside = self._outside(spec, plan)
+        if outside and not self._store.org(ctx.org_id).settings.allow_external_models:
+            raise Conflict(
+                f"this run would send your data to outside models ({', '.join(outside)}). Allow "
+                "that in the data settings first, or run without the judge"
+            )
+        if spec.client_pack is not None and spec.client_pack.version is None:
+            version = self._packs.freeze(ctx, spec.client_pack.pack_id).version
+            chosen = spec.client_pack.model_copy(update={"version": version})
+            spec = spec.model_copy(update={"client_pack": chosen})
+        now = self._clock.now()
+        subjects = [plan.target.name] if plan.target else [m.name for m in plan.models]
+        run = Run(
+            id=new_id("run"), org_id=ctx.org_id, spec=spec, subjects=subjects,
+            pack_name=plan.pack_name, fingerprint=fingerprint(plan.cases), cases=len(plan.cases),
+            answers=len(plan.cases) * spec.repeats * len(subjects),
+            system_prompt=plan.system_prompt, created_at=now,
+        )  # fmt: skip
+        job = Job(
+            id=new_id("job"), org_id=ctx.org_id, run_id=run.id, total=run.answers, created_at=now
+        )
+        self._store.save_run(run, TestPack(name=plan.pack_name, cases=plan.cases), job)
+        self._audit.record(ctx, "start run", run=run.id, subjects=", ".join(subjects))
+        return self._view(run, job)
+
+    def cancel(self, ctx: Context, run_id: str) -> RunView:
+        """Stop a run. Answers so far are kept."""
+        run, job = self._store.run(ctx.org_id, run_id), self._store.job(ctx.org_id, run_id)
+        stopped = job.model_copy(
+            update={
+                "state": JobState.CANCELLED, "message": "cancelled", "resume_at": None,
+                "finished_at": self._clock.now(),
+            }
+        )  # fmt: skip
+        if not self._store.change_state(ctx.org_id, run_id, set(OPEN_STATES), stopped):
+            raise Conflict("this run is already over")
+        self._audit.record(ctx, "cancel run", run=run_id)
+        return self._view(run, stopped)
+
+    def resume(self, ctx: Context, run_id: str) -> RunView:
+        """Queue a stopped run again. Only what is missing, or ended in an error, is asked."""
+        run, job = self._store.run(ctx.org_id, run_id), self._store.job(ctx.org_id, run_id)
+        if job.state is JobState.DONE and not job.errors:
+            raise Conflict("this run is complete")
+        if run.spec.target_id:
+            self._store.target(ctx.org_id, run.spec.target_id)  # it may have been removed
+        queued = job.model_copy(
+            update={
+                "state": JobState.QUEUED, "message": "", "resume_at": None, "finished_at": None,
+            }
+        )  # fmt: skip
+        allowed = {JobState.FAILED, JobState.CANCELLED, JobState.PAUSED, JobState.DONE}
+        if not self._store.change_state(ctx.org_id, run_id, allowed, queued):
+            raise Conflict("this run is already queued or running")
+        self._audit.record(ctx, "resume run", run=run_id)
+        return self._view(run, queued)
+
+    def all(self, ctx: Context) -> list[RunView]:
+        """Newest first."""
+        return [
+            self._view(r, self._store.job(ctx.org_id, r.id)) for r in self._store.runs(ctx.org_id)
+        ]
+
+    def get(self, ctx: Context, run_id: str) -> RunView:
+        """One run."""
+        return self._view(self._store.run(ctx.org_id, run_id), self._store.job(ctx.org_id, run_id))
+
+    # ------------------------------------------------------------ progress
+
+    def worker_alive(self) -> bool:
+        """Whether a worker has been seen lately."""
+        seen = self._store.worker_seen()
+        return seen is not None and self._clock.now() - seen < WORKER_SILENT
+
+    def _view(self, run: Run, job: Job) -> RunView:
+        finish = None
+        fresh = job.done - job.done_at_start
+        if job.state is JobState.RUNNING and job.started_at is not None and fresh > 0:
+            now = self._clock.now()
+            finish = now + (now - job.started_at) / fresh * max(0, job.total - job.done)
+        return RunView(
+            run=run,
+            progress=Progress(
+                state=job.state, message=job.message, next_step=self._next_step(job),
+                total=job.total, done=job.done, errors=job.errors, resume_at=job.resume_at,
+                estimated_finish=finish,
+            ),
+        )  # fmt: skip
+
+    def _next_step(self, job: Job) -> str:
+        if job.state in OPEN_STATES and not self.worker_alive():
+            return "No worker is running. Start one with: trellis app worker"
+        return {
+            JobState.QUEUED: "Waiting for its turn; it starts by itself.",
+            JobState.RUNNING: "You can close this page; the run goes on.",
+            JobState.PAUSED: "It goes on by itself when the limit frees up. Keep the worker on.",
+            JobState.DONE: "Resume to retry the errors, or read the results."
+            if job.errors
+            else "Read the results, compare with another run, or export a report.",
+            JobState.FAILED: "Fix the problem, test the connection, then resume.",
+            JobState.CANCELLED: "Resume to go on from here. Finished answers are kept.",
+        }[job.state]

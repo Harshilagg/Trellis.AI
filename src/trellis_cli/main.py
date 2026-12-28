@@ -8,6 +8,7 @@ from typing import Annotated
 
 import typer
 
+from trellis_cli.app_commands import app as client_app
 from trellis_cli.grading import EvalsCaseGrader
 from trellis_cli.judging import judging_grader
 from trellis_core.config.logs import configure_logging
@@ -32,6 +33,7 @@ app = typer.Typer(
 )
 app.add_typer(evals_app, name="evals")
 app.add_typer(data_app, name="data")
+app.add_typer(client_app, name="app")
 
 
 @app.callback()

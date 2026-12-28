@@ -66,7 +66,7 @@ def _majority_share(verdicts: list[bool]) -> float:
     return max(passes, len(verdicts) - passes) / len(verdicts)
 
 
-BREAKDOWN_KEYS = ("topic", "language", "behaviour", "difficulty")
+BREAKDOWN_KEYS = ("topic", "subsector", "task", "language", "behaviour", "difficulty")
 CaseMetadata = Mapping[str, Mapping[str, Any]]
 
 

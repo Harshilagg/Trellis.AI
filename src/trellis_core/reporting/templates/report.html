@@ -217,6 +217,11 @@
   {% else %}
   <p class="empty">No failures.</p>
   {% endif %}
+
+  {% if report.method %}
+  <h2>Method</h2>
+  <ul>{% for line in report.method %}<li>{{ line }}</li>{% endfor %}</ul>
+  {% endif %}
 </main>
 <script>
   (function () {

@@ -1,6 +1,9 @@
 """Dependency rules (see docs/architecture.md).
 
 Packages:  trellis_cli -> products -> trellis_core. Products never import each other.
+           trellis_worker runs trellis_app's jobs; trellis_api puts an API over trellis_app and
+           reads Trellis cases from trellis_data. So client data and Trellis data never meet in
+           a product: trellis_app and trellis_data can't import each other.
 Purity:    in core, `domain`, `ports` and `stats` do no I/O; in products, I/O lives only in
            `adapters/`, `storage/`, `config/`, `cli.py` / `cli/` and `container.py`.
 """
@@ -14,11 +17,17 @@ SRC = Path(__file__).parents[2] / "src"
 CORE = "trellis_core"
 CLI = "trellis_cli"
 PACKAGES = sorted(p.name for p in SRC.iterdir() if (p / "__init__.py").is_file())
-PRODUCTS = [p for p in PACKAGES if p not in (CORE, CLI)]
+OUTER = {  # packages that join products, and what each may import besides itself and core
+    CLI: set(PACKAGES),
+    "trellis_api": {"trellis_app", "trellis_data"},
+    "trellis_worker": {"trellis_app"},
+}
+PRODUCTS = [p for p in PACKAGES if p != CORE and p not in OUTER]
 
 IO_MODULES = {
     "httpx", "sqlite3", "jinja2", "yaml", "typer", "rich", "datasets", "os", "pathlib", "pypdf",
-    "zipfile", "huggingface_hub", "subprocess", "socket", "google", "mcp", "starlette", "uvicorn",
+    "zipfile", "huggingface_hub", "subprocess", "socket", "google", "starlette",
+    "uvicorn", "fastapi", "keyring",
 }  # fmt: skip
 PURE_CORE = ("domain", "ports", "stats")
 IO_FOLDERS = {"adapters", "storage", "config", "cli"}
@@ -50,7 +59,7 @@ def io_violations(path: Path) -> set[str]:
 
 @pytest.mark.parametrize("package", PACKAGES)
 def test_package_dependencies(package: str) -> None:
-    allowed = {package, CORE} | (set(PACKAGES) if package == CLI else set())
+    allowed = {package, CORE} | OUTER.get(package, set())
     if package == CORE:
         allowed = {CORE}
     for path in python_files(package):
@@ -85,3 +94,18 @@ def test_product_io_stays_in_adapters(package: str) -> None:
         if set(inner.parts[:-1]) & IO_FOLDERS or inner.name in IO_FILES:
             continue
         assert not io_violations(path), f"{path.relative_to(SRC)}: {io_violations(path)}"
+
+
+def test_client_data_and_trellis_data_are_separate_products() -> None:
+    assert {"trellis_app", "trellis_data"} <= set(PRODUCTS)
+
+
+def test_route_handlers_hold_no_logic() -> None:
+    """Routes call services: they never reach the store, the engine or files themselves."""
+    refused = (
+        "trellis_app.storage", "trellis_app.adapters", "trellis_app.ports",
+        "trellis_core.engine", "trellis_data", "sqlite3",
+    )  # fmt: skip
+    for path in python_files("trellis_api", "routes"):
+        for module in imported_modules(path):
+            assert not module.startswith(refused), f"{path.name}: {module}"

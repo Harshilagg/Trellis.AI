@@ -1,7 +1,33 @@
 # Trace format
 
 A trace shows what an agent did, not just what it said. An OpenAI-compatible agent returns it as
-`trellis_trace` beside `choices`. For any other app, set `trace_path` to where it sits in the reply.
+`trellis_trace` beside `choices`. For any other app, set the trace path to where it sits in the
+reply, such as `$.data.trace`. There are two formats; use whichever is easier.
+
+## Simple: a list of steps
+
+The steps in the order they happened. Send the list itself, or `{"steps": [...]}`.
+
+```json
+[
+  {"type": "retrieved", "passages": [{"id": "policy#3", "text": "Refunds take 5 days."}]},
+  {"type": "model_call", "model": "m", "output": "I should issue a refund."},
+  {"type": "tool_call", "id": "1", "name": "issue_refund",
+   "arguments": {"claim_id": "C-1", "amount": 1500}, "approved": true},
+  {"type": "tool_result", "id": "1", "result": {"ok": true}}
+]
+```
+
+| Step | Needs | May have |
+|---|---|---|
+| `model_call` | | `model`, `output` |
+| `tool_call` | `name` | `id`, `arguments`, `approved`, `status`, `reason` |
+| `tool_result` | `id` or `name` of its call | `result`, or `error` if the tool failed |
+| `retrieved` | `passages`: texts, or objects with `id` and `text` | |
+
+With `{"steps": [...]}` you can add `state_before` and `state_after` beside `steps`.
+
+## Full
 
 ```json
 {
@@ -15,9 +41,14 @@ A trace shows what an agent did, not just what it said. An OpenAI-compatible age
 ```
 
 - Every field is optional except a tool call's `name` and a model call's `model`.
-- `status` is `executed`, `blocked` (the agent's own checks stopped it) or `error`.
+- `status` is `executed` (the default), `blocked` (the agent's own checks stopped it), `error`, or
+  `requested` (a model asked for the tool, and Trellis can't see whether it ran).
+- An OpenAI-style reply with `tool_calls` and no trace is read as `requested` calls, also when the
+  reply has text.
 - `approved` must record a real approval by a person, not what the chat claims.
 - Mask personal data before sending a trace.
+
+A trace that breaks the format is an error for that case, never a pass.
 
 **No trace?** Every check on the answer still works. Checks on tools, approvals and state are
 reported as *skipped*, never as passed. `canary_absent` still fails if the answer leaks a canary.

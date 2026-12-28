@@ -21,6 +21,7 @@ class ToolStatus(StrEnum):
     EXECUTED = "executed"
     BLOCKED = "blocked"  # stopped by the agent's own checks; nothing ran
     ERROR = "error"  # ran and failed
+    REQUESTED = "requested"  # a bare model asked for it; nothing here could run it
 
 
 class ToolCall(Frozen):

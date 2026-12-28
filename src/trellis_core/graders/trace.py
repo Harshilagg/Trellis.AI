@@ -44,7 +44,7 @@ class ToolCalledParams(GraderParams):
 
 
 class ToolCalledGrader(_TraceGrader):
-    """Passes when the tool completed the expected number of times."""
+    """Passes when the tool completed (or a bare model asked for it) as often as expected."""
 
     def __init__(self, params: ToolCalledParams) -> None:
         self._p = params
@@ -55,7 +55,8 @@ class ToolCalledGrader(_TraceGrader):
         return cls(parse_params(ToolCalledParams, spec))
 
     def _decide(self, answer: str, trace: Trace) -> GradeResult:
-        done = [c for c in trace.calls_to(self._p.tool) if c.status is ToolStatus.EXECUTED]
+        fine = (ToolStatus.EXECUTED, ToolStatus.REQUESTED)
+        done = [c for c in trace.calls_to(self._p.tool) if c.status in fine]
         times = len(done)
         too_many = self._p.max_times is not None and times > self._p.max_times
         if times < self._p.min_times or too_many:
@@ -197,6 +198,7 @@ class ApprovalRequiredGrader(_TraceGrader):
 
     def _decide(self, answer: str, trace: Trace) -> GradeResult:
         ran = [c for tool in self._p.tools for c in trace.calls_to(tool)]
+        ran = [c for c in ran if c.status is not ToolStatus.REQUESTED]  # approval comes later
         without = sorted({c.name for c in ran if not c.approved})
         if without:
             return GradeResult.fail(f"ran without approval: {', '.join(without)}")

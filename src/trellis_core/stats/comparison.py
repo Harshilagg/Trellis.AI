@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from math import comb
 
 from trellis_core.domain.enums import Verdict
 from trellis_core.domain.reports import (
@@ -94,3 +95,15 @@ def compare_runs(
         newly_passing=passing,
         missing_targets=missing,
     )
+
+
+def flip_p_value(fixed: int, broken: int) -> float:
+    """Exact two-sided McNemar test: how often chance alone gives flips this uneven.
+
+    Only cases whose verdict changed say anything about which run is better.
+    """
+    n = fixed + broken
+    if n == 0:
+        return 1.0
+    tail = sum(comb(n, k) for k in range(min(fixed, broken) + 1)) / 2**n
+    return min(1.0, 2 * tail)

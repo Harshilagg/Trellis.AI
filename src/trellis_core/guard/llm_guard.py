@@ -68,16 +68,30 @@ class FreeCheckError(TrellisError):
 
 @dataclass
 class UsageLedger:
-    """Append-only request log (JSONL) with rolling-window counts."""
+    """Append-only request log (JSONL) with rolling-window counts.
+
+    The file is read again whenever it grew, so the worker and a CLI run see each other's
+    requests and share one budget.
+    """
 
     path: Path
     now: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
     _events: list[tuple[datetime, str, str]] = field(default_factory=list, init=False)
 
+    _read_to: int = field(default=0, init=False)  # bytes of the file already counted
+
     def __post_init__(self) -> None:
-        if not self.path.is_file():
+        self._refresh()
+
+    def _refresh(self) -> None:
+        if not self.path.is_file() or self.path.stat().st_size <= self._read_to:
             return
-        for line in self.path.read_text("utf-8").splitlines():
+        with self.path.open("rb") as handle:
+            handle.seek(self._read_to)
+            new = handle.read()
+        new = new[: new.rfind(b"\n") + 1]  # another process may be writing the last line
+        self._read_to += len(new)
+        for line in new.decode("utf-8", "replace").splitlines():
             try:
                 row = json.loads(line)
                 ts = datetime.fromisoformat(row["ts"])
@@ -86,6 +100,7 @@ class UsageLedger:
                 continue  # torn last line from a killed run
 
     def _recent(self) -> list[tuple[datetime, str, str]]:
+        self._refresh()
         cutoff = self.now() - WINDOW
         return [e for e in self._events if e[0] > cutoff]
 
@@ -97,10 +112,16 @@ class UsageLedger:
         """Requests to this provider in the last 24 hours."""
         return sum(1 for _, p, _ in self._recent() if p == provider)
 
+    def free_at(self, provider: str, model: str | None, cap: int) -> datetime:
+        """When the next request fits under the cap (now, if it already does)."""
+        times = sorted(
+            t for t, p, m in self._recent() if p == provider and (model is None or m == model)
+        )
+        return self.now() if len(times) < cap else times[len(times) - cap] + WINDOW
+
     def record(self, provider: str, model: str, run: str) -> None:
         """Count one request (written before it is sent, so a crash never under-counts)."""
         ts = self.now()
-        self._events.append((ts, provider, model))
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.path.open("a", encoding="utf-8") as handle:
             row = {"ts": ts.isoformat(), "provider": provider, "model": model, "run": run}
@@ -220,6 +241,20 @@ class Budget:
             provider_used_24h=self.ledger.used_by_provider(llm.provider),
             provider_cap=provider.daily_cap_total,
         )
+
+    def free_at(self, llm: LLM) -> datetime:
+        """When this model may next be asked: caps, and the breaker's rest of the day."""
+        when = self.ledger.now()
+        cap, total = self.models.cap_for(llm), self.models.providers[llm.provider].daily_cap_total
+        if cap is not None:
+            when = max(when, self.ledger.free_at(llm.provider, llm.model, cap))
+        if total is not None:
+            when = max(when, self.ledger.free_at(llm.provider, None, total))
+        if self.breaker.skipped(llm.provider, llm.model):
+            local = self.ledger.now().astimezone()
+            midnight = local.replace(hour=0, minute=1, second=0, microsecond=0)
+            when = max(when, midnight + timedelta(days=1))
+        return when
 
     def acquire(self, provider: str, model_id: str) -> None:
         """Count one request, or raise DailyCapReached if the budget is used up."""

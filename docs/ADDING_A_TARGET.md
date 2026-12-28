@@ -5,7 +5,9 @@ A target is a system under test. It takes a `TargetRequest` and returns a
 
 ## Do you need a new target type?
 
-Usually not:
+Usually not. (Clients add their system through the app instead, with no config file: see
+`POST /api/v1/targets` in `trellis app serve`.)
+
 - **Any OpenAI-compatible API** (OpenAI, Azure OpenAI via a gateway, vLLM, Ollama,
   LiteLLM, Together, Groq…): use `type: openai_compatible`.
 - **A client's own app with a JSON endpoint**: use `type: http_app` with a body template
@@ -23,7 +25,9 @@ targets:
 
 Placeholders: `{{input}}` (last user turn), `{{context}}` (list of passages),
 `{{messages}}` (OpenAI-style list), `{{system}}`, `{{case_id}}`, `{{metadata}}` (only the keys
-listed in `metadata_keys`).
+listed in `metadata_keys`), `{{history}}` (the earlier messages of a conversation) and
+`{{session_id}}` (a new id for each case). A case with `follow_ups` needs one of the last two, or
+`{{messages}}`. `method` may be `GET`: the template's fields then go in the address.
 
 If the app is an agent, it can also return a trace of its tool calls: see
 [Trace format](trace-format.md). `openai_compatible` reads it from

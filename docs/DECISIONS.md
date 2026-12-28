@@ -137,3 +137,21 @@ Short record of choices made while building Trellis Evals, and why.
     in the target's config are sent. Case metadata may hold the expected answer.
 59. **Demo client agents live in their own project** (user decision, 2026-12-28), so they behave like a
     real third party. This repo keeps only the scripted evaluator check, in `tests/`.
+60. **Client data has its own store,** `~/.trellis/app` (SQLite), behind the `ClientStore` port. It can move
+    to a project in India without touching the services. Nothing from a client goes to `nam5`.
+61. **The API and the worker are separate programs** that share only the store. Closing the browser or
+    restarting the API doesn't stop a run.
+62. **Outside models are off by default for client data.** Free tiers may keep what they are sent, which
+    would break the promise that client data is never used for training. The client must switch them
+    on before a judge or a hosted model sees their questions and answers.
+63. **Confidential Trellis cases are not offered to clients,** and neither are drafts, reference cases or
+    cases for sale. Case details show quotes, so a confidential source could leak.
+64. **A run copies its cases when it starts.** Scores stay reproducible and the worker needs no Firestore.
+65. **Agents are never asked the same thing twice** on an error, because the first try may have acted.
+66. **A client can't add Groq, Gemini or OpenRouter as a target.** Those calls would share Trellis' free
+    limits without the cost guard counting them against the right key.
+67. **Retention removes text, not scores.** Answers, traces, transcripts and reasons go after the chosen
+    number of days; verdicts stay, so history and comparisons still work.
+68. **"The gap is real" means an exact McNemar test below 5%,** on cases both runs answered. Two pass
+    rates with overlapping margins can still differ for real when the same cases changed.
+69. **Request validation errors never repeat the input,** because it may hold a key.

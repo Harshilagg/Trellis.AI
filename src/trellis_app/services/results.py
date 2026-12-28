@@ -1,0 +1,303 @@
+"""Read, compare and export results."""
+
+from __future__ import annotations
+
+import json
+from collections import defaultdict
+from collections.abc import Sequence
+from typing import Any, Literal
+
+from trellis_app.domain.errors import Conflict, Invalid, NotFound
+from trellis_app.domain.models import (
+    CaseView,
+    Context,
+    Flip,
+    GradeView,
+    HistoryPoint,
+    JobState,
+    Report,
+    Results,
+    Run,
+    RunComparison,
+    Score,
+    SubjectScore,
+    new_id,
+)
+from trellis_app.ports import ClientStore
+from trellis_app.services.audit import Audit
+from trellis_core.domain.cases import TestCase
+from trellis_core.domain.enums import Verdict
+from trellis_core.domain.reports import RunManifest, RunReport, RunSummary, Stats
+from trellis_core.domain.results import CaseResult
+from trellis_core.ports.evaluation import Clock, Reporter
+from trellis_core.stats.comparison import flip_p_value
+from trellis_core.stats.scoring import summarize_run
+
+SIGNIFICANT = 0.05
+TAGS = ("subsector", "task", "language", "difficulty", "behaviour")
+
+
+def score(stats: Stats) -> Score:
+    """Counts as a pass rate with its margin of error."""
+    low, high = stats.ci95 or (None, None)
+    return Score(
+        passed=stats.passed, decided=stats.decided, failed=stats.failed, errors=stats.errors,
+        skipped=stats.skipped, pass_rate=stats.pass_rate, low=low, high=high,
+    )  # fmt: skip
+
+
+def case_verdict(results: Sequence[CaseResult]) -> Verdict | None:
+    """One verdict per case over its repeats: passed if more than half did. None = undecided."""
+    decided = [r.verdict for r in results if r.verdict in (Verdict.PASSED, Verdict.FAILED)]
+    if not decided:
+        return None
+    passes = decided.count(Verdict.PASSED)
+    return Verdict.PASSED if passes * 2 > len(decided) else Verdict.FAILED
+
+
+class ResultService:
+    """Everything a client reads after a run."""
+
+    def __init__(self, store: ClientStore, html: Reporter, audit: Audit, clock: Clock) -> None:
+        self._store = store
+        self._html = html
+        self._audit = audit
+        self._clock = clock
+
+    # ------------------------------------------------------------ one run
+
+    def _load(
+        self, ctx: Context, run_id: str
+    ) -> tuple[Run, dict[str, TestCase], list[CaseResult], RunManifest]:
+        run = self._store.run(ctx.org_id, run_id)
+        cases = {c.id: c for c in self._store.run_cases(ctx.org_id, run_id).cases}
+        manifest = self._store.manifest(ctx.org_id, run_id) or RunManifest(
+            run_id=run.id, pack_name=run.pack_name, pack_ref=run.id, targets=run.subjects,
+            repeats=run.spec.repeats, created_at=run.created_at,
+        )  # fmt: skip
+        return run, cases, self._store.results(ctx.org_id, run_id), manifest
+
+    def _summary(self, ctx: Context, run_id: str) -> tuple[Run, RunSummary]:
+        run, cases, results, manifest = self._load(ctx, run_id)
+        return run, summarize_run(manifest, results, {i: c.metadata for i, c in cases.items()})
+
+    def summary(self, ctx: Context, run_id: str) -> Results:
+        """Pass rates, overall and by tag. Works while a run is going."""
+        run, summary = self._summary(ctx, run_id)
+        return Results(
+            run_id=run.id,
+            complete=self._store.job(ctx.org_id, run_id).state is JobState.DONE,
+            release_label=run.spec.release_label,
+            subjects=[
+                SubjectScore(
+                    subject=t.target,
+                    overall=score(t.overall),
+                    by={
+                        key: {value: score(s) for value, s in groups.items()}
+                        for key, groups in t.by_metadata.items()
+                        if key in TAGS
+                    },
+                    latency_p50_ms=t.latency_p50_ms,
+                )
+                for t in summary.targets
+            ],
+        )
+
+    def cases(self, ctx: Context, run_id: str, verdict: Verdict | None = None) -> list[CaseView]:
+        """Every answer with its checks, optionally only those with one verdict."""
+        _, cases, results, _ = self._load(ctx, run_id)
+        return [_view(cases[r.case_id], r) for r in results if verdict in (None, r.verdict)]
+
+    def case(self, ctx: Context, run_id: str, case_id: str) -> list[CaseView]:
+        """One case: an entry for each subject and repeat."""
+        _, cases, results, _ = self._load(ctx, run_id)
+        if case_id not in cases:
+            raise NotFound(f"the run has no case {case_id}")
+        return [_view(cases[case_id], r) for r in results if r.case_id == case_id]
+
+    # ------------------------------------------------------------ across runs
+
+    def compare(
+        self, ctx: Context, before: str, after: str, subject: str | None = None
+    ) -> RunComparison:
+        """Which cases were fixed or broken, and whether chance could explain the gap."""
+        a_run, a_cases, a_results, _ = self._load(ctx, before)
+        b_run, b_cases, b_results, _ = self._load(ctx, after)
+        a_name, b_name = _pair(a_run, b_run, subject)
+        a, b = _verdicts(a_results, a_name), _verdicts(b_results, b_name)
+        same = [i for i in a_cases if i in b_cases and _asks(a_cases[i]) == _asks(b_cases[i])]
+        both = [i for i in same if a.get(i) and b.get(i)]
+        if not both:
+            raise Invalid("these runs have no answered cases in common, so they can't be compared")
+        left_out = len(a_cases.keys() | b_cases.keys()) - len(both)
+        flips = [Flip(case_id=i, before=a[i], after=b[i]) for i in both if a[i] is not b[i]]
+        fixed = [f for f in flips if f.after is Verdict.PASSED]
+        broken = [f for f in flips if f.after is Verdict.FAILED]
+        p = flip_p_value(len(fixed), len(broken))
+        old, new = _score_of([a[i] for i in both]), _score_of([b[i] for i in both])
+        points = ((new.pass_rate or 0) - (old.pass_rate or 0)) * 100
+        verdict = (
+            "The gap is real: chance alone would rarely give this"
+            if p < SIGNIFICANT
+            else "This could be chance: more cases are needed to be sure"
+        )
+        return RunComparison(
+            before=before, after=after, subject_before=a_name, subject_after=b_name,
+            cases_compared=len(both), cases_left_out=left_out,
+            score_before=old, score_after=new, fixed=fixed, broken=broken, p_value=p,
+            gap_is_real=p < SIGNIFICANT,
+            in_words=f"{points:+.1f} points: {len(fixed)} fixed, {len(broken)} broken. "
+            f"{verdict} (p = {p:.3f}).",
+        )  # fmt: skip
+
+    def history(
+        self, ctx: Context, target_id: str | None = None, model: str | None = None
+    ) -> list[HistoryPoint]:
+        """The scores of finished runs, oldest first."""
+        if bool(target_id) == bool(model):
+            raise Invalid("choose one target or one model")
+        points = []
+        for run in reversed(self._store.runs(ctx.org_id)):
+            chosen = run.spec.target_id == target_id if target_id else model in run.spec.models
+            if not chosen or self._store.job(ctx.org_id, run.id).state is not JobState.DONE:
+                continue
+            _, summary = self._summary(ctx, run.id)
+            found = summary.for_target(model or run.subjects[0])
+            if found is not None:
+                points.append(
+                    HistoryPoint(
+                        run_id=run.id, release_label=run.spec.release_label,
+                        created_at=run.created_at, pack_name=run.pack_name,
+                        fingerprint=run.fingerprint, score=score(found.overall),
+                    )
+                )  # fmt: skip
+        return points
+
+    # ------------------------------------------------------------ reports
+
+    def export(self, ctx: Context, run_id: str, kind: Literal["html", "json"]) -> Report:
+        """Make and keep a report of a run that has stopped."""
+        state = self._store.job(ctx.org_id, run_id).state
+        if state in (JobState.QUEUED, JobState.RUNNING):
+            raise Conflict("wait until the run is done, paused or cancelled")
+        run, cases, results, manifest = self._load(ctx, run_id)
+        if not results:
+            raise Conflict("this run has no answers yet")
+        method = _method(run, manifest, state)
+        if kind == "html":
+            data = {i: c.metadata for i, c in cases.items()}
+            content = self._html.render(
+                RunReport(
+                    manifest=manifest.model_copy(update={"label": run.spec.release_label}),
+                    summary=summarize_run(manifest, results, data),
+                    results=results,
+                    case_inputs={i: c.input_text() for i, c in cases.items()},
+                    case_contexts={i: c.context for i, c in cases.items()},
+                    case_metadata=data,
+                    method=method,
+                )
+            ).content
+        else:
+            bad = (Verdict.FAILED, Verdict.ERROR)
+            payload = {
+                "run": run.model_dump(mode="json"),
+                "results": self.summary(ctx, run_id).model_dump(mode="json"),
+                "failures": [
+                    _view(cases[r.case_id], r).model_dump(mode="json")
+                    for r in results
+                    if r.verdict in bad
+                ],
+                "method": method,
+            }
+            content = json.dumps(payload, ensure_ascii=False, indent=2)
+        report = Report(
+            id=new_id("rep"), org_id=ctx.org_id, run_id=run_id, format=kind,
+            created_at=self._clock.now(),
+        )  # fmt: skip
+        self._store.save_report(report, content)
+        self._audit.record(ctx, "export report", run=run_id, format=kind)
+        return report
+
+    def reports(self, ctx: Context) -> list[Report]:
+        """Newest first."""
+        return self._store.reports(ctx.org_id)
+
+    def download(self, ctx: Context, report_id: str) -> tuple[Report, str]:
+        """A report and its content."""
+        report, content = self._store.report(ctx.org_id, report_id)
+        self._audit.record(ctx, "download report", report=report_id, run=report.run_id)
+        return report, content
+
+
+def _asks(case: TestCase) -> dict[str, Any]:
+    """What makes two cases the same test. Context may differ: it belongs to the release."""
+    return case.model_dump(mode="json", exclude={"context", "metadata"})
+
+
+def _pair(a: Run, b: Run, subject: str | None) -> tuple[str, str]:
+    if subject is not None:
+        if subject not in a.subjects or subject not in b.subjects:
+            raise Invalid(f"{subject} is not in both runs")
+        return subject, subject
+    if len(a.subjects) == len(b.subjects) == 1:  # also after a rename, or two different systems
+        return a.subjects[0], b.subjects[0]
+    raise Invalid("these runs have several models: say which one to compare")
+
+
+def _verdicts(results: Sequence[CaseResult], subject: str) -> dict[str, Verdict]:
+    groups: dict[str, list[CaseResult]] = defaultdict(list)
+    for r in results:
+        if r.target == subject:
+            groups[r.case_id].append(r)
+    return {i: v for i, group in groups.items() if (v := case_verdict(group)) is not None}
+
+
+def _score_of(verdicts: Sequence[Verdict]) -> Score:
+    passed = sum(v is Verdict.PASSED for v in verdicts)
+    return score(Stats(total=len(verdicts), passed=passed, failed=len(verdicts) - passed))
+
+
+def _view(case: TestCase, r: CaseResult) -> CaseView:
+    source = case.metadata.get("source")
+    quotes: list[str] = []
+    if isinstance(source, dict):
+        quotes = source.get("quotes") or ([source["quote"]] if source.get("quote") else [])
+    outcome = {True: Verdict.PASSED, False: Verdict.FAILED, None: Verdict.SKIPPED}
+    return CaseView(
+        case_id=r.case_id, subject=r.target, repeat=r.repeat, verdict=r.verdict,
+        question=case.input_text(),
+        expected_answer=str(case.metadata.get("expected_answer") or ""),
+        reference=str(case.metadata.get("reference") or ""), quotes=quotes,
+        answer=r.answer, error=r.error,
+        grades=[
+            GradeView(grader=g.grader, outcome=outcome[g.result.passed], reason=g.result.reason)
+            for g in r.grades
+        ],
+        transcript=[{"role": m.role.value, "content": m.content} for m in r.transcript]
+        if r.transcript
+        else None,
+        trace=r.trace.model_dump(mode="json") if r.trace else None,
+        tags={k: str(case.metadata[k]) for k in TAGS if case.metadata.get(k)},
+    )  # fmt: skip
+
+
+def _method(run: Run, manifest: RunManifest, state: JobState) -> list[str]:
+    judge = (
+        f"A judge model ({manifest.judge.model}, prompt {manifest.judge.prompt_version}) also "
+        "checked answers. Judges make mistakes: read its reasons before acting on one case."
+        if manifest.judge
+        else "No judge model was used. Cases that only a judge can grade are skipped."
+    )
+    lines = [
+        f"{run.cases} cases from: {run.pack_name}. Each was asked {run.spec.repeats} time(s).",
+        "The system was tested from outside, through its own address, as a user would.",
+        "Code checks compare the answer, and the agent's trace if there is one, with the case.",
+        judge,
+        "Pass rate = passed / (passed + failed + errors). Skipped answers are left out.",
+        "The margin of error is a 95% Wilson interval: with other cases of the same kind, the "
+        "pass rate would usually fall inside it.",
+        f"Case set {run.fingerprint}: scores are directly comparable only within one set.",
+    ]
+    if state is not JobState.DONE:
+        lines.insert(0, f"This run is not complete ({state.value.replace('_', ' ')}).")
+    return lines

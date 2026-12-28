@@ -7,6 +7,7 @@ Trellis tests AI systems with verified data. One repo, separate products on a sh
 | `trellis_core` | shared engine: runner, graders, judges, targets, cost guard, reports | |
 | `trellis_data` | source documents and datasets to verified eval cases | `trellis data …` |
 | `trellis_evals` | leaderboard and comparison runs, judge calibration | `trellis evals …` |
+| `trellis_app`, `trellis_worker`, `trellis_api` | the client product: connect an AI system, bring test cases, run, compare, export | `trellis app …` |
 | `trellis_cli` | the `trellis` command | |
 
 ## Trellis Evals
@@ -50,6 +51,26 @@ reported as *skipped*. Pass `--no-judge` to skip them on purpose. Every case in
 
 Importers (`xstest`, `ifeval`, `squad_v2`, `prompt_injections`, `bfcl`, `tau_bench`) need
 the optional extra: `uv sync --extra importers`.
+
+## For clients: the app
+
+An API on this computer, for testing your own AI system with your own cases or Trellis packs.
+
+```bash
+uv sync --extra firestore --extra app
+uv run --env-file .env trellis app serve     # API and docs at http://127.0.0.1:8600/docs
+uv run --env-file .env trellis app worker    # in a second terminal: does the runs
+```
+
+Create the owner account with `POST /api/v1/setup`, then: add a target, test the connection, upload
+a pack, accept its cases, get an estimate, run, compare, export. Scripts and CI use an API token
+(`POST /api/v1/tokens`) in `Authorization: Bearer …`.
+
+- [Test case format](docs/client-case-format.md) · [Trace format](docs/trace-format.md) ·
+  [What happens to client data](docs/client-data-handling.md)
+- Client data stays in `~/.trellis/app` on this computer; keys go in the system keychain.
+- Only free models are ever used, with daily limits. A run that reaches one pauses and goes on by
+  itself the next day.
 
 ## Test packs
 

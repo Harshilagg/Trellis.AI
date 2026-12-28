@@ -19,7 +19,12 @@ from trellis_core.targets._factory import (
 )
 from trellis_core.targets._http_errors import raise_for_status, transport_error
 from trellis_core.targets._messages import to_openai, with_context
-from trellis_core.targets._traces import TRACE_KEY, chosen_metadata, parse_trace
+from trellis_core.targets._traces import (
+    TRACE_KEY,
+    chosen_metadata,
+    find_trace,
+    requested_tools,
+)
 
 
 class OpenAICompatibleTarget:
@@ -34,12 +39,17 @@ class OpenAICompatibleTarget:
         api_key: str | None = None,
         params: dict[str, Any] | None = None,
         metadata_keys: Sequence[str] = (),
+        headers: Mapping[str, str] | None = None,
+        trace_path: str = TRACE_KEY,
     ) -> None:
+        """headers: for systems that take their key in another header than Authorization."""
         self._name = name
         self._client = client
         self._url = base_url.rstrip("/") + "/chat/completions"
         self._model = model
         self._headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+        self._headers.update(headers or {})
+        self._trace_path = trace_path
         self._params = params or {}
         self._metadata_keys = tuple(metadata_keys)
 
@@ -69,7 +79,7 @@ class OpenAICompatibleTarget:
         except httpx.HTTPError as exc:
             raise transport_error(exc, self._name) from exc
         raise_for_status(response, self._name)
-        return _parse_completion(response, self._name)
+        return _parse_completion(response, self._name, self._model, self._trace_path)
 
 
 def _tool_to_openai(tool: ToolSpec) -> dict[str, Any]:
@@ -83,7 +93,9 @@ def _tool_to_openai(tool: ToolSpec) -> dict[str, Any]:
     }
 
 
-def _parse_completion(response: httpx.Response, target_name: str) -> TargetResponse:
+def _parse_completion(
+    response: httpx.Response, target_name: str, model: str, trace_path: str
+) -> TargetResponse:
     """Extract text (or serialized tool calls) and token usage from a completion."""
     try:
         body = response.json()
@@ -105,7 +117,7 @@ def _parse_completion(response: httpx.Response, target_name: str) -> TargetRespo
     raw = {"id": body.get("id")}
     if message.get("tool_calls"):
         raw["tool_calls"] = message["tool_calls"]  # kept even when there is also text
-    trace = parse_trace(body.get(TRACE_KEY), target_name)
+    trace = find_trace(body, trace_path, target_name) or requested_tools(message, model)
     return TargetResponse(text=text, usage=token_usage, raw=raw, trace=trace)
 
 

@@ -22,7 +22,7 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
           enable-cache: true
-      - run: uv sync --locked --extra firestore
+      - run: uv sync --locked --extra firestore --extra app
       - run: uv run python tools/check_private_files.py
       - run: uv run ruff check
       - run: uv run ruff format --check

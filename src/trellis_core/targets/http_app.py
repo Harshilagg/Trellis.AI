@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 from pydantic import Field
 
 from trellis_core.domain.enums import Role
 from trellis_core.domain.errors import TargetError
-from trellis_core.domain.results import TargetRequest, TargetResponse, TokenUsage
+from trellis_core.domain.results import SESSION_KEY, TargetRequest, TargetResponse, TokenUsage
 from trellis_core.targets._factory import (
     TargetDeps,
     TargetSettings,
@@ -20,22 +20,26 @@ from trellis_core.targets._factory import (
 from trellis_core.targets._http_errors import raise_for_status, transport_error
 from trellis_core.targets._json_path import extract
 from trellis_core.targets._messages import to_openai
-from trellis_core.targets._traces import chosen_metadata, parse_trace
+from trellis_core.targets._traces import chosen_metadata, find_trace
 
 PLACEHOLDERS = (
-    "{{input}}", "{{context}}", "{{messages}}", "{{case_id}}", "{{system}}", "{{metadata}}",
+    "{{input}}", "{{context}}", "{{messages}}", "{{history}}", "{{case_id}}", "{{system}}",
+    "{{metadata}}", "{{session_id}}",
 )  # fmt: skip
 
 
 def template_values(request: TargetRequest, metadata_keys: Sequence[str] = ()) -> dict[str, Any]:
     """Values available to body templates, keyed by placeholder."""
     users = [m.content for m in request.messages if m.role is Role.USER]
+    said = [m for m in request.messages if m.role is not Role.SYSTEM]
     systems = [m.content for m in request.messages if m.role is Role.SYSTEM]
     return {
         "{{input}}": users[-1] if users else "",
         "{{context}}": list(request.context),
         "{{messages}}": to_openai(list(request.messages)),
+        "{{history}}": to_openai(said[:-1]),  # everything before the question
         "{{case_id}}": request.case_id,
+        "{{session_id}}": (request.metadata or {}).get(SESSION_KEY, request.case_id),
         "{{system}}": "\n".join(systems),
         "{{metadata}}": chosen_metadata(request, metadata_keys),
     }
@@ -79,6 +83,7 @@ class HttpAppTarget:
         usage_paths: dict[str, str] | None = None,
         trace_path: str | None = None,
         metadata_keys: Sequence[str] = (),
+        method: str = "POST",
     ) -> None:
         """usage_paths maps "input_tokens"/"output_tokens" to paths in the response."""
         self._name = name
@@ -90,6 +95,7 @@ class HttpAppTarget:
         self._usage_paths = usage_paths or {}
         self._trace_path = trace_path
         self._metadata_keys = tuple(metadata_keys)
+        self._method = method
 
     @property
     def name(self) -> str:
@@ -97,10 +103,16 @@ class HttpAppTarget:
         return self._name
 
     async def send(self, request: TargetRequest) -> TargetResponse:
-        """POST the rendered body and pull the answer out with answer_path."""
+        """Send the rendered body (as query parameters for GET) and pick the answer."""
         body = render_template(self._template, template_values(request, self._metadata_keys))
         try:
-            response = await self._client.post(self._url, json=body, headers=self._headers)
+            response = await self._client.request(
+                self._method,
+                self._url,
+                json=None if self._method == "GET" else body,
+                params=body if self._method == "GET" else None,
+                headers=self._headers,
+            )
         except httpx.HTTPError as exc:
             raise transport_error(exc, self._name) from exc
         raise_for_status(response, self._name)
@@ -109,8 +121,7 @@ class HttpAppTarget:
         except ValueError as exc:
             raise TargetError(f"{self._name}: response is not JSON") from exc
         answer = extract(data, self._answer_path)
-        raw_trace = extract(data, self._trace_path) if self._trace_path else None
-        trace = parse_trace(raw_trace, self._name)
+        trace = find_trace(data, self._trace_path, self._name)
         return TargetResponse(text=str(answer), usage=self._usage(data), trace=trace)
 
     def _usage(self, data: Any) -> TokenUsage | None:
@@ -129,6 +140,7 @@ class HttpAppSettings(TargetSettings):
     headers_env: dict[str, str] = Field(default_factory=dict)
     usage_paths: dict[str, str] = Field(default_factory=dict)
     trace_path: str | None = None  # where the response carries a Trellis trace
+    method: Literal["GET", "POST", "PUT", "PATCH"] = "POST"
     metadata_keys: list[str] = Field(default_factory=list)  # what {{metadata}} may hold
 
 
@@ -149,4 +161,5 @@ def build_http_app(name: str, raw: Mapping[str, Any], deps: TargetDeps) -> HttpA
         usage_paths=settings.usage_paths,
         trace_path=settings.trace_path,
         metadata_keys=settings.metadata_keys,
+        method=settings.method,
     )

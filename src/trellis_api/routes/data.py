@@ -1,0 +1,45 @@
+"""Data controls."""
+
+from __future__ import annotations
+
+from typing import Annotated
+
+from fastapi import APIRouter, Query
+
+from trellis_api.auth import App, Signed
+from trellis_app.domain.models import AuditEvent, Deleted, OrgSettings
+from trellis_core.domain.cases import Frozen
+
+router = APIRouter(tags=["data"])
+
+
+class Confirm(Frozen):
+    """Send exactly: delete all data."""
+
+    confirm: str
+
+
+@router.get("/settings")
+def settings(ctx: Signed, app: App) -> OrgSettings:
+    """How long answers are kept, and whether outside models may see your data."""
+    return app.data.org(ctx).settings
+
+
+@router.put("/settings")
+def change_settings(data: OrgSettings, ctx: Signed, app: App) -> OrgSettings:
+    """Change the data settings. A shorter retention applies at once."""
+    return app.data.change_settings(ctx, data).settings
+
+
+@router.get("/audit")
+def audit(
+    ctx: Signed, app: App, limit: Annotated[int, Query(ge=1, le=1000)] = 200
+) -> list[AuditEvent]:
+    """Who did what, newest first."""
+    return app.data.audit(ctx, limit)
+
+
+@router.post("/delete-all-data")
+def delete_all(data: Confirm, ctx: Signed, app: App) -> Deleted:
+    """Delete every target, key, pack, run, answer and report. This can't be undone."""
+    return app.data.delete_everything(ctx, data.confirm)

@@ -5,7 +5,11 @@ or sold together or apart, because **a product never imports another product**.
 
 ```mermaid
 flowchart TD
-    CLI["trellis_cli<br/>the trellis command"] --> DATA & EVALS & SEC
+    CLI["trellis_cli<br/>the trellis command"] --> DATA & EVALS & SEC & API & WORKER
+    API["trellis_api<br/>REST API, this computer only"] --> APP
+    API -->|"cases, read only"| DATA
+    WORKER["trellis_worker<br/>runs the queue"] --> APP
+    APP["trellis_app<br/>client targets, packs, runs"] --> CORE
     DATA["trellis_data<br/>sources to verified cases"] --> CORE
     EVALS["trellis_evals<br/>leaderboards, comparisons"] --> CORE
     SEC["trellis_security<br/>(phase 4)"] -.-> CORE
@@ -17,7 +21,8 @@ flowchart TD
 `tests/unit/test_architecture.py` fails the build if one is broken.
 
 1. `trellis_cli` may import every package. Products import only `trellis_core`. Core imports none
-   of them.
+   of them. Two packages join products: `trellis_worker` runs `trellis_app`'s jobs, and
+   `trellis_api` serves `trellis_app` and reads Trellis' cases from `trellis_data`.
 2. In core, `domain`, `ports` and `stats` do no I/O and import only each other.
 3. In core, `engine` works through ports. It never imports a concrete grader, target or store.
 4. In products, files and network are touched only in `adapters/`, `storage/`, `config/`, `cli.py`
@@ -53,6 +58,37 @@ port.
 | `storage/`, `config/` | case stores (files, Firestore), domain and model configuration |
 | `domain/`, `ports.py` | models and interfaces shared by the folders above |
 
+## The client product
+
+| Part | Holds |
+|---|---|
+| `trellis_app/domain/` | models, the client case format, redaction, estimates |
+| `trellis_app/services/` | all logic: accounts, targets, packs, runs, results, data controls |
+| `trellis_app/ports.py` | `ClientStore`, `WorkerStore`, `SecretStore`, `CaseLibrary`, `ModelBudgets`, `Prober` |
+| `trellis_app/storage/`, `adapters/` | SQLite, the system keychain, HTTP |
+| `trellis_worker/` | takes a job, runs it with the core engine, saves each answer at once |
+| `trellis_api/` | routes only: read the request, call one service, return its model |
+
+**Separation.** `trellis_app` can't import `trellis_data`, and the other way round. An exported client
+case is marked `origin: client`, and `trellis data push` refuses it. So a client's case has no path
+into Trellis' packs, catalogue or any pool.
+
+**A run is frozen when it starts.** Its cases are copied into the client store. The worker therefore
+never reads Firestore, an old score can be reproduced, and changing a pack doesn't change a run.
+
+**Jobs.** `queued → running → done`, or `paused_for_quota` (with a resume time), `failed`, `cancelled`.
+
+- One job per organisation runs at a time.
+- The worker sends a heartbeat. After 60 seconds without one, another worker takes the job over and
+  asks only what has no saved answer.
+- An agent or MCP server gets each question once, because repeating it could repeat an action.
+  Other systems get one retry.
+- Five failures in a row stop the run, so a system that is down isn't flooded.
+
+**A worker at the client's site (planned).** `WorkerStore` is the only part of the store a worker uses:
+claim a job, read its frozen cases, save answers, report progress. To run one inside a client's
+network, implement that port over HTTP. Questions, answers and keys then need not leave it.
+
 ## Where cases are stored
 
 | Data | Where |
@@ -61,10 +97,10 @@ port.
 | Local copy, weekly backups, files being edited | `~/.trellis/cache`, `backups`, `edits` |
 | The 30-case public sample | this repo, `packs/` |
 | Source documents (PDFs, extracted text) | local only; never in Firestore |
-| Client data, when we have it | **a separate Firebase project in `asia-south1` (Mumbai)** |
+| Client data | `~/.trellis/app/client.sqlite` on this computer; later a **separate** project in `asia-south1` (Mumbai) |
 
 **Client data never goes into the `nam5` project.** A Firestore region can't be changed later, so
-the separate project has to exist before the first client record arrives.
+the move to Mumbai is a new adapter for `ClientStore`, never a collection in `nam5`.
 
 ```
 cases/{sector}                                        summary: counts by pool, review status, origin

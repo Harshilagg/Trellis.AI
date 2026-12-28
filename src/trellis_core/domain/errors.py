@@ -23,6 +23,7 @@ class DailyCapReached(RunAbort):
         reason = f" ({why})" if why else ""
         super().__init__(f"{model}: daily request cap reached{reason}{wait}")
         self.model = model
+        self.retry_after_s = retry_after_s
 
 
 class ModelSkipped(DailyCapReached):
@@ -35,6 +36,7 @@ class ModelSkipped(DailyCapReached):
     def __init__(self, model: str, why: str) -> None:
         RunAbort.__init__(self, f"{model}: skipped for the rest of the day ({why})")
         self.model = model
+        self.retry_after_s = None
         self.why = why
 
 

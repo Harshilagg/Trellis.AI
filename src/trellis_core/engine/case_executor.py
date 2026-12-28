@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -11,6 +12,7 @@ from trellis_core.domain.enums import Role
 from trellis_core.domain.errors import DailyCapReached, RunAbort, TargetError
 from trellis_core.domain.results import (
     JUDGE_ERROR_PREFIX,
+    SESSION_KEY,
     CaseResult,
     GradeResult,
     GraderOutcome,
@@ -21,6 +23,7 @@ from trellis_core.domain.results import (
     TokenUsage,
 )
 from trellis_core.domain.traces import Trace
+from trellis_core.engine.conversation import Conversation, talk
 from trellis_core.ports.evaluation import (
     Clock,
     CostEstimator,
@@ -68,27 +71,30 @@ class CaseExecutor:
             "started_at": started_at,
         }
         try:
-            response = await target.send(build_request(case, system_prompt))
+            said = await talk(target, build_request(case, system_prompt), case.follow_ups)
         except TargetError as exc:
             latency = (self._clock.monotonic() - start) * 1000
             return CaseResult(**base, error=str(exc), latency_ms=latency)
         latency = (self._clock.monotonic() - start) * 1000
-        usage = response.usage or self._estimate_usage(case, response.text)
-        grades = await grade_answer(prepared, response.text, response.trace)
+        answer = said.answers[-1]
+        usage = said.usage or self._estimate_usage(case, said)
+        grades = await grade_answer(prepared, answer, said.trace)
         return CaseResult(
             **base,
-            answer=response.text,
+            answer=answer,
             latency_ms=latency,
             usage=usage,
             cost_usd=self._costs.estimate(target.name, usage),
             grades=grades,
-            trace=response.trace,
+            trace=said.trace,
+            transcript=said.messages if case.follow_ups else None,
         )
 
-    def _estimate_usage(self, case: TestCase, answer: str) -> TokenUsage:
-        prompt = "\n".join([*(m.content for m in case.messages()), *case.context])
+    def _estimate_usage(self, case: TestCase, said: Conversation) -> TokenUsage:
+        prompt = "\n".join([*(m.content for m in case.messages()), *case.follow_ups, *case.context])
         return TokenUsage(
-            input_tokens=self._tokens.count(prompt), output_tokens=self._tokens.count(answer)
+            input_tokens=self._tokens.count(prompt),
+            output_tokens=sum(self._tokens.count(a) for a in said.answers),
         )
 
 
@@ -96,12 +102,13 @@ def build_request(case: TestCase, system_prompt: str | None = None) -> TargetReq
     """The request a Target receives: the run's system prompt, then the case's own messages."""
     before = [Message(role=Role.SYSTEM, content=system_prompt)] if system_prompt else []
     metadata = {k: v for k, v in case.metadata.items() if isinstance(v, str)}
+    metadata.setdefault(SESSION_KEY, uuid.uuid4().hex)  # new each time: no memory between cases
     return TargetRequest(
         case_id=case.id,
         messages=[*before, *case.messages()],
         context=case.context,
         tools=case.tools,
-        metadata=metadata or None,
+        metadata=metadata,
     )
 
 
@@ -117,6 +124,20 @@ async def grade_answer(
             )
         )
     )
+
+
+async def finish_grades(prepared: PreparedCase, saved: CaseResult) -> list[GraderOutcome]:
+    """Ask only the judge calls that failed; every grade already decided stays as it is."""
+    waiting = [g.result.reason.startswith(JUDGE_ERROR_PREFIX) for g in saved.grades]
+    if [g.grader for g in saved.grades] != [s.type for s, _ in prepared.graders]:
+        return await grade_answer(prepared, saved.answer or "", saved.trace)
+    todo = [pair for pair, wait in zip(prepared.graders, waiting, strict=True) if wait]
+    fresh = iter(
+        await grade_answer(PreparedCase(prepared.case, todo), saved.answer or "", saved.trace)
+    )
+    return [
+        next(fresh) if wait else grade for grade, wait in zip(saved.grades, waiting, strict=True)
+    ]
 
 
 async def _safe_grade(
