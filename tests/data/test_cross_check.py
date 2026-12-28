@@ -177,5 +177,5 @@ def test_cross_check_resumes_after_cap_and_flags(tmp_path: Path) -> None:
         Path(path)
         .read_text("utf-8-sig")
         .splitlines()[0]
-        .startswith("case_id,topic,question,expected_answer,quote,answer_a,answer_b,answer_c,flags")
+        .startswith("case_id,topic,question,expected_answer,quote,source,answer_a,answer_b,")
     )

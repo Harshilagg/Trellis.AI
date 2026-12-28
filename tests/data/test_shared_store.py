@@ -12,13 +12,13 @@ from tests.data.fake_firestore import FakeClient
 from tests.data.test_case_stores import PRICES, SEEDS, TREE, firestore_store, stored
 from trellis_data.domain.errors import ConflictError, StorageError
 from trellis_data.domain.models import ReviewStatus
-from trellis_data.domain.tags import CaseTags, StoredCase
+from trellis_data.domain.tags import CaseTags, StoredCase, with_case
 from trellis_data.storage.backup import is_due, read_backup, restore_to_folder, write_backup
 from trellis_data.storage.cached_store import CachedCases
 from trellis_data.storage.case_cache import CaseCache
 from trellis_data.storage.jsonl_store import read_checkout, write_checkout
 from trellis_data.storage.local_store import LocalJsonStore
-from trellis_data.storage.shared_cases import MemoryCases, SharedCases
+from trellis_data.storage.shared_cases import Drafts, MemoryCases, SharedCases
 
 NOW = datetime(2026, 12, 28, tzinfo=UTC)
 
@@ -131,6 +131,19 @@ def test_scoring_leaves_out_reference_for_sale_rejected_and_external(tmp_path: P
     )
     assert [c.id for c in SharedCases(repo, scoring_only=True).load("farming")] == ["c-1"]
     assert [c.id for c in SharedCases(repo).load("farming")] == ["c-1", "c-2", "c-3"]
+
+
+def test_drafts_are_read_by_topic_and_never_with_scored_cases(tmp_path: Path) -> None:
+    repo = cached(FakeClient(), tmp_path)
+    draft = with_case(
+        stored("c-2"), stored("c-2").case.model_copy(update={"review_status": ReviewStatus.DRAFT})
+    )
+    save(repo, stored("c-1"), draft)
+    assert [c.id for c in Drafts(repo, ["crops"]).load("farming")] == ["c-2"]
+    assert Drafts(repo, ["dairy"]).load("farming") == []
+    assert [c.id for c in SharedCases(repo, scoring_only=True).load("farming")] == ["c-1"]
+    with pytest.raises(StorageError):
+        Drafts(repo, ["crops"]).save("farming", [])
 
 
 def test_a_pack_keeps_its_case_versions(tmp_path: Path) -> None:

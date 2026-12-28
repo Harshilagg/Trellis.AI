@@ -66,7 +66,7 @@ from trellis_data.storage.jsonl_store import (
     JsonlSectionStore,
     read_jsonl,
 )
-from trellis_data.storage.shared_cases import MemoryCases, SharedCases
+from trellis_data.storage.shared_cases import Drafts, MemoryCases, SharedCases
 
 PROMPT_VERSION = "v1"
 CROSS_CHECK_SEED = 20261223
@@ -187,6 +187,13 @@ class DataContainer:
         """The shared cases that may be scored."""
         return SharedCases(self.shared_store(), scoring_only=True)
 
+    def drafts(self, domain: str, topics: Sequence[str]) -> Drafts:
+        """The drafts of the given subsectors. Named one by one, so none is included by chance."""
+        unknown = sorted(set(topics) - set(self.configs.load(domain).weights.topics))
+        if unknown:
+            raise DomainConfigError(f"unknown topics in {domain}: {', '.join(unknown)}")
+        return Drafts(self.shared_store(), topics)
+
     def verify(self, cases: CaseStore | None = None) -> VerifyCases:
         """verify use case, over the shared cases unless others are given."""
         return VerifyCases(
@@ -246,6 +253,7 @@ class DataContainer:
         budget: Budget,
         verified: Mapping[tuple[str, str], str],
         seed: int = CROSS_CHECK_SEED,
+        cases: CaseStore | None = None,
     ) -> CrossCheck:
         """cross-check use case (needs the judging grader injected by trellis_cli)."""
         if self._judging_grader is None:
@@ -254,7 +262,7 @@ class DataContainer:
         cross, judge = self.cross_check_models()
         transport = GuardedTransport(budget, verified, keys=provider_keys(models, os.environ))
         return CrossCheck(
-            self.scoring_cases,
+            cases or self.scoring_cases,
             JsonlCrossCheckStore(self.paths.crosscheck),
             [self._chat(llm, models, transport) for llm in cross],
             judge.name,
@@ -310,7 +318,12 @@ class DataContainer:
             self.cases,
             JsonlCrossCheckStore(self.paths.crosscheck),
             CsvReviewSheet(sheet, self.paths.root),
+            self.source_titles,
         )
+
+    def source_titles(self, domain: str) -> dict[str, str]:
+        """doc_id -> document title, so a reviewer can find the rule."""
+        return {d.doc_id: d.title for d in self.configs.load(domain).documents}
 
     def import_review(self, sheet: Path | None = None) -> ImportReview:
         """Review sheet import (default: review.csv)."""

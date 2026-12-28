@@ -173,6 +173,7 @@ class ReviewRow:
     flags: list[str]
     my_decision: str = ""
     my_note: str = ""
+    source: str = ""  # where the quote is from
 
 
 def truncate(text: str, limit: int) -> str:

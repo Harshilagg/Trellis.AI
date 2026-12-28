@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 
 from trellis_data.domain.errors import StorageError
-from trellis_data.domain.models import DraftCase
+from trellis_data.domain.models import DraftCase, ReviewStatus
 from trellis_data.domain.tags import Origin, StoredCase, not_scorable, with_case
 from trellis_data.ports import SharedCaseRepository
 
@@ -39,6 +39,26 @@ class SharedCases:
             self._repository.upsert_many(edited, seen)
             self._repository.write_summaries()
             before.update({c.id: c for c in edited})
+
+
+class Drafts:
+    """The drafts of some subsectors: checked and reviewed before they may be scored."""
+
+    def __init__(self, repository: SharedCaseRepository, subsectors: Collection[str]) -> None:
+        self._repository = repository
+        self._subsectors = frozenset(subsectors)
+
+    def load(self, domain: str) -> list[DraftCase]:
+        """The chosen drafts, ordered by id."""
+        return [
+            c.case
+            for c in self._repository.query(domain)
+            if c.tags.review_status is ReviewStatus.DRAFT and c.tags.subsector in self._subsectors
+        ]
+
+    def save(self, domain: str, cases: Sequence[DraftCase]) -> None:
+        """Not supported."""
+        raise StorageError("drafts are only read here; save them with review-import or checkin")
 
 
 class MemoryCases:

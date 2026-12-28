@@ -200,6 +200,10 @@ def cross_check(
     dry_run: Annotated[
         bool, typer.Option("--dry-run", help="Print planned requests per model; call nothing.")
     ] = False,
+    drafts: Annotated[
+        list[str] | None,
+        typer.Option(help="Check the unreviewed drafts of this topic instead; repeatable."),
+    ] = None,
 ) -> None:
     """Answer cases with 3 free models, grade with each case's graders, flag, export review.
 
@@ -213,7 +217,10 @@ def cross_check(
     verified = container.verify_free([*cross, judge])
     print_free_evidence(verified)
     use_case = container.cross_check(
-        lambda line: console.print(line, markup=False), budget, verified
+        lambda line: console.print(line, markup=False),
+        budget,
+        verified,
+        cases=container.drafts(domain, drafts) if drafts else None,
     )
     if dry_run:
         planned = use_case.plan(domain, limit)
@@ -235,6 +242,9 @@ def cross_check(
     if summary.capped:
         console.print(f"[yellow]daily cap reached: {', '.join(summary.capped)}; re-run later[/]")
     _print_cross_check_tables(summary)
+    if drafts:
+        console.print("Drafts need a full review: write the sheet with `review-drafts`.")
+        return
     where, rows = container.export_review().execute(summary.outcomes, summary.models)
     console.print(f"review sheet: {where} ({rows} rows)")
 
@@ -275,6 +285,25 @@ def review_pack(
     names = [llm.name for llm in container.cross_check_models()[0]]
     sheet = container.paths.review_sheet.with_name(f"{pack.stem}.csv")
     where, rows = container.export_pack_review(sheet).execute(domain, ids, names, set(also or ()))
+    console.print(f"review sheet: {where} ({rows} rows)", markup=False)
+
+
+@app.command("review-drafts")
+@handle_errors
+def review_drafts(
+    topic: Annotated[list[str], typer.Option(help="Topic to include; repeatable.")],
+    name: Annotated[str, typer.Option(help="Sheet name: data/review/<name>.csv.")],
+    domain: DomainOpt = "bfsi",
+    root: RootOpt = Path("."),
+) -> None:
+    """Write a review sheet with every draft of the given topics (calls no model)."""
+    if Path(name).name != name:
+        raise typer.BadParameter("--name is a file name, not a path")
+    container = _container(root)
+    ids = {case.id for case in container.drafts(domain, topic).load(domain)}
+    names = [llm.name for llm in container.cross_check_models()[0]]
+    sheet = container.paths.review_sheet.with_name(f"{name}.csv")
+    where, rows = container.export_pack_review(sheet).execute(domain, ids, names, ids)
     console.print(f"review sheet: {where} ({rows} rows)", markup=False)
 
 

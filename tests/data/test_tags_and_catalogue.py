@@ -73,6 +73,17 @@ def test_a_new_case_is_a_private_draft_and_does_not_count(farming: Taxonomy) -> 
     assert not_scorable(reviewed.tags) is None and reviewed.tags.reviewer_type == "human"
 
 
+def test_a_doctors_case_says_so_before_it_is_reviewed(farming: Taxonomy) -> None:
+    [stored] = tag([case("c-1", domain_fields={"reviewer": "doctor"})], farming)
+    assert (stored.tags.reviewer_type, stored.tags.review_status) == ("doctor", ReviewStatus.DRAFT)
+
+
+def test_approved_healthcare_tasks_exist() -> None:
+    tree = load_taxonomy().sectors["healthcare"].subsectors
+    assert "claim_settlement" in tree["health_insurance_claims"].tasks
+    assert "prices_and_essential_list" in tree["medicines_devices"].tasks
+
+
 @pytest.mark.parametrize(
     ("home", "also", "message"),
     [

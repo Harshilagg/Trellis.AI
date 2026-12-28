@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import random
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import replace
 
 from trellis_data.domain.errors import ReviewError
@@ -47,9 +47,12 @@ class ExportReview:
         return self._sheet.write(rows, models), len(rows)
 
 
-def review_row(outcome: CaseOutcome, models: Sequence[str]) -> ReviewRow:
+def review_row(
+    outcome: CaseOutcome, models: Sequence[str], titles: Mapping[str, str] | None = None
+) -> ReviewRow:
     """One sheet row: the case, the models' shortened answers and the flags."""
     case = outcome.case
+    doc = case.source.doc_id
     return ReviewRow(
         case_id=case.id,
         topic=case.category,
@@ -57,16 +60,25 @@ def review_row(outcome: CaseOutcome, models: Sequence[str]) -> ReviewRow:
         expected_answer=case.expected_answer,
         quote=" … ".join(case.source.passages),
         answers={m: truncate(outcome.answers.get(m, ""), ANSWER_CHARS) for m in models},
-        flags=[f.value for f in outcome.flags] or ["sample"],
+        flags=[f.value for f in outcome.flags]
+        or (["sample"] if outcome.complete else ["not_cross_checked"]),
+        source=f"{(titles or {}).get(doc, doc)}, section {case.source.section_id}",
     )
 
 
 class ExportPackReview:
     """Write a separate sheet with the cases of one pack that nobody has reviewed yet."""
 
-    def __init__(self, cases: CaseStore, store: CrossCheckStore, sheet: ReviewSheet) -> None:
+    def __init__(
+        self,
+        cases: CaseStore,
+        store: CrossCheckStore,
+        sheet: ReviewSheet,
+        titles: Callable[[str], Mapping[str, str]] = lambda _: {},
+    ) -> None:
         self._cases = cases
         self._store = store
+        self._titles = titles
         self._sheet = sheet
 
     def execute(
@@ -80,8 +92,9 @@ class ExportPackReview:
         if unknown:
             raise ReviewError(f"not in the {domain} cases: {', '.join(unknown[:10])}")
         answers, grades = self._store.answers(domain), self._store.grades(domain)
+        titles = self._titles(domain)
         rows = [
-            review_row(outcome_of(cases[i], models, answers, grades), models)
+            review_row(outcome_of(cases[i], models, answers, grades), models, titles)
             for i in sorted({*pack_ids, *also})
             if i in also or cases[i].review_status is ReviewStatus.UNREVIEWED
         ]

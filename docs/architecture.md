@@ -118,13 +118,15 @@ If Firestore can't be reached the command stops; it never switches to the local 
 | Edit stored cases | `trellis data checkout --case ID`, edit the file, `trellis data checkin FILE` |
 | Save a fixed pack version | `trellis data create-pack NAME --home bfsi.payments` |
 | Run it | `trellis evals run --pack shared:NAME@1 ...` |
+| Check drafts with the free models | `trellis data cross-check -d healthcare --drafts TOPIC` |
+| Make a review sheet of drafts | `trellis data review-drafts -d healthcare --topic TOPIC --name SHEET` |
 | Back up now | `trellis data backup` (also runs by itself once a week) |
 | Unpack a backup | `trellis data restore FILE --to FOLDER` |
 | Put back what is missing in Firestore | `trellis data restore FILE` (never overwrites) |
 
 `push`, `checkin`, `create-pack` and a restore to Firestore only show their plan until you add
 `--yes`. Packs, runs of shared packs and the cross-check leave out or refuse draft, reference,
-`for_sale` and rejected cases.
+`for_sale` and rejected cases. Only `--drafts` lets the cross-check read drafts, and only those.
 
 ## Following one run
 

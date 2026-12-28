@@ -126,3 +126,8 @@ Short record of choices made while building Trellis Evals, and why.
     not copied into cases.
 54. **The old import paths and command names from 0.2 are gone,** as are the local draft files and
     the unused model drafter. Nothing in the repo used them.
+55. **Drafts can be cross-checked and put on a review sheet, topic by topic** (`cross-check --drafts`,
+    `review-drafts`). They stay out of scoring, and topics are named one by one so that cases
+    waiting for a doctor aren't included by chance.
+56. **`reviewer_type: doctor` is set before the review,** because it says who must do it.
+    `review_status` says whether it happened.

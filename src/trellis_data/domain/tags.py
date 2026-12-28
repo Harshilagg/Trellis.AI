@@ -18,6 +18,7 @@ from trellis_data.domain.text import sentence_count
 
 RESTRICTED_QUOTE_WORDS = 60  # all quotes of a restricted case together
 RESTRICTED_QUOTE_SENTENCES = 2
+DOCTOR = "doctor"
 
 
 class Subsector(Frozen):
@@ -104,7 +105,7 @@ class CaseTags(Frozen):
     country: str = "IN"
     language: str
     risk_level: RiskLevel = RiskLevel.UNRATED
-    reviewer_type: str = "none"  # none | human
+    reviewer_type: str = "none"  # none | human | doctor (a doctor must review it)
     review_status: ReviewStatus
     source_id: str
     licence: str = Field(min_length=1)
@@ -189,8 +190,12 @@ def located(cases: Iterable[StoredCase]) -> dict[str, Located]:
     return {c.id: Located(case_path(c), c.record_hash, c.tags) for c in cases}
 
 
-def _reviewer(status: ReviewStatus) -> str:
-    return "none" if status in (ReviewStatus.DRAFT, ReviewStatus.UNREVIEWED) else "human"
+def _reviewer(case: DraftCase) -> str:
+    """Who reviewed the case, or who must: a doctor's case says so before it is reviewed."""
+    if case.domain_fields.get("reviewer") == DOCTOR:
+        return DOCTOR
+    waiting = case.review_status in (ReviewStatus.DRAFT, ReviewStatus.UNREVIEWED)
+    return "none" if waiting else "human"
 
 
 def with_case(stored: StoredCase, case: DraftCase) -> StoredCase:
@@ -198,7 +203,7 @@ def with_case(stored: StoredCase, case: DraftCase) -> StoredCase:
     changes = {
         "language": case.language.value,
         "review_status": case.review_status,
-        "reviewer_type": _reviewer(case.review_status),
+        "reviewer_type": _reviewer(case),
         "source_id": case.source.doc_id,
         "valid_from": case.source.effective_date,
     }
@@ -248,6 +253,7 @@ def tag_new(
                 task=task,
                 language=case.language.value,
                 review_status=ReviewStatus.DRAFT,
+                reviewer_type=_reviewer(case),
                 source_id=case.source.doc_id,
                 licence=licences.get(case.source.doc_id, ""),
                 valid_from=case.source.effective_date,

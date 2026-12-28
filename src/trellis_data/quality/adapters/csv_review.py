@@ -8,7 +8,7 @@ from pathlib import Path
 
 from trellis_data.quality.crosscheck import ReviewRow
 
-FIXED_HEAD = ["case_id", "topic", "question", "expected_answer", "quote"]
+FIXED_HEAD = ["case_id", "topic", "question", "expected_answer", "quote", "source"]
 FIXED_TAIL = ["flags", "my_decision", "my_note"]
 ANSWER_PREFIX = "answer_"
 FLAG_SEPARATOR = ";"
@@ -57,6 +57,7 @@ class CsvReviewSheet:
                         "question": row.question,
                         "expected_answer": row.expected_answer,
                         "quote": row.quote,
+                        "source": row.source,
                         **{ANSWER_PREFIX + m: row.answers.get(m, "") for m in models},
                         "flags": FLAG_SEPARATOR.join(row.flags),
                         "my_decision": row.my_decision,

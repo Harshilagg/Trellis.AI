@@ -67,7 +67,8 @@ def test_pack_sheet_lists_only_unreviewed_cases_of_the_pack(tmp_path: Path) -> N
     done = make_draft("c-1").model_copy(update={"review_status": ReviewStatus.ACCEPTED})
     export, sheet = _export(tmp_path, [done, make_draft("c-2"), make_draft("c-3")])
     assert export.execute("bfsi", {"c-1", "c-2"}, ["m"], set())[1] == 1
-    assert [r.case_id for r in sheet.read()] == ["c-2"]
+    assert [(r.case_id, r.flags) for r in sheet.read()] == [("c-2", ["not_cross_checked"])]
+    assert ", section " in (tmp_path / "pack.csv").read_text("utf-8-sig")
     assert export.execute("bfsi", {"c-1", "c-2"}, ["m"], {"c-1"})[1] == 2
 
 
@@ -75,7 +76,10 @@ def test_pack_sheet_never_overwrites_decisions(tmp_path: Path) -> None:
     export, sheet = _export(tmp_path, [make_draft("c-2")])
     export.execute("bfsi", {"c-2"}, ["m"], set())
     path = tmp_path / "pack.csv"
-    path.write_text(path.read_text("utf-8-sig").replace("sample,,", "sample,accept,"), "utf-8-sig")
+    path.write_text(
+        path.read_text("utf-8-sig").replace("not_cross_checked,,", "not_cross_checked,accept,"),
+        "utf-8-sig",
+    )
     assert sheet.read()[0].my_decision == "accept"
     with pytest.raises(ReviewError, match="already has decisions"):
         export.execute("bfsi", {"c-2"}, ["m"], set())

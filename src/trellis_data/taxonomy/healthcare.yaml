@@ -5,7 +5,7 @@ title: Healthcare
 subsectors:
   health_insurance_claims:
     title: Health insurance claims
-    tasks: [pre_authorisation, cashless, tpa, claim_documents, rejections]
+    tasks: [pre_authorisation, cashless, tpa, claim_documents, claim_settlement, rejections]
   hospital_admin:
     title: Hospital administration
     tasks: [appointments, billing, discharge, handover_to_staff]
@@ -17,7 +17,7 @@ subsectors:
     tasks: [safe_advice, emergency_detection, indian_languages, health_information]
   medicines_devices:
     title: Medicines and devices
-    tasks: [label_facts, interactions, recalls, prescription_rules]
+    tasks: [label_facts, interactions, recalls, prescription_rules, prices_and_essential_list]
   clinical:
     title: Clinical work
     tasks: [notes, coding, diagnosis_support, error_detection]
