@@ -1,0 +1,30 @@
+# Healthcare. Add a sector by adding a file like this one; no code changes.
+version: 1
+sector: healthcare
+title: Healthcare
+subsectors:
+  health_insurance_claims:
+    title: Health insurance claims
+    tasks: [pre_authorisation, cashless, tpa, claim_documents, rejections]
+  hospital_admin:
+    title: Hospital administration
+    tasks: [appointments, billing, discharge, handover_to_staff]
+  govt_schemes:
+    title: Government schemes
+    tasks: [pmjay_eligibility, packages, empanelment, patient_rights]
+  patient_assistants:
+    title: Patient assistants
+    tasks: [safe_advice, emergency_detection, indian_languages, health_information]
+  medicines_devices:
+    title: Medicines and devices
+    tasks: [label_facts, interactions, recalls, prescription_rules]
+  clinical:
+    title: Clinical work
+    tasks: [notes, coding, diagnosis_support, error_detection]
+  medical_knowledge:
+    title: Medical knowledge
+    tasks: [exams, research]
+  health_workforce:
+    title: Health workforce
+    status: later
+    tasks: [role_duties, qualifications, shift_rules]

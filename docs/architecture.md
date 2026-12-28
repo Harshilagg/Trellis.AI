@@ -50,8 +50,25 @@ port.
 | `drafting/` | case drafters and draft checks |
 | `quality/` | verification, cross-check, review sheet export and import |
 | `packs/` | pack building |
-| `storage/`, `config/` | case files, domain and model configuration |
+| `taxonomy/` | one YAML file per sector: subsectors and tasks |
+| `sync/` | push to Firestore, and the catalogue of cases and gaps |
+| `storage/`, `config/` | case stores (files, Firestore), domain and model configuration |
 | `domain/`, `ports.py` | models and interfaces shared by the folders above |
+
+## Where cases are stored
+
+| Data | Where |
+|---|---|
+| Trellis' own cases, taxonomy and source details | Firestore, region `nam5` (United States) |
+| Restricted cases (from confidential sources) | `~/.trellis/restricted` on one computer; never uploaded |
+| Client data, when we have it | **a separate Firebase project in `asia-south1` (Mumbai)** |
+
+**Client data never goes into the `nam5` project.** A Firestore region can't be changed later, so
+the separate project has to exist before the first client record arrives.
+
+`config/firestore.yaml` names the expected region and the daily caps. `trellis data push` checks
+the region, the edition and the access rules each time. It refuses to write unless the rules are
+confirmed to deny everyone but the service account (`firebase/firestore.rules`).
 
 ## Following one run
 
@@ -85,7 +102,7 @@ message.
 | a target type | one file in `trellis_core/targets/`, one line in `BUILTIN_TARGETS` ([guide](ADDING_A_TARGET.md)) |
 | a client's app | a `targets:` entry in `config.yaml`; no code |
 | a free model or key | an entry in `config/models.yaml`; no code |
-| a sector | one taxonomy YAML file and its cases; no code (phase 2) |
+| a sector | one file in `trellis_data/taxonomy/` and its cases; no code |
 | a security test | one YAML attack spec (phase 4) |
 | a product | a new package that depends only on core, plus one line in `trellis_cli/main.py` |
 

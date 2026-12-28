@@ -99,4 +99,4 @@ async def _safe_grade(
     except Exception as exc:  # robustness boundary: one bad grader must not kill a run
         logger.exception("grader %s crashed on case %s", spec.type, case.id)
         result = GradeResult.skip(f"grader crashed: {type(exc).__name__}")
-    return GraderOutcome(grader=spec.type, result=result)
+    return GraderOutcome(grader=spec.type, result=result, optional=spec.optional)

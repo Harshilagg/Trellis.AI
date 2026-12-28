@@ -67,6 +67,7 @@ class GraderOutcome(Frozen):
 
     grader: str
     result: GradeResult
+    optional: bool = False  # reported, but never decides the verdict
 
 
 class TokenUsage(Frozen):
@@ -137,17 +138,19 @@ class CaseResult(Frozen):
 
     @property
     def verdict(self) -> Verdict:
-        """Errors and any failing grader fail the case; all-skipped means skipped."""
+        """Errors and any failing required grader fail the case; all-skipped means skipped."""
         if self.error is not None:
             return Verdict.ERROR
-        decided = [g.result.passed for g in self.grades if g.result.passed is not None]
+        decided = [
+            g.result.passed for g in self.grades if g.result.passed is not None and not g.optional
+        ]
         if not decided:
             return Verdict.SKIPPED
         return Verdict.PASSED if all(decided) else Verdict.FAILED
 
     def failed_grades(self) -> list[GraderOutcome]:
-        """Return only the graders that explicitly failed."""
-        return [g for g in self.grades if g.result.passed is False]
+        """Return only the required graders that explicitly failed."""
+        return [g for g in self.grades if g.result.passed is False and not g.optional]
 
 
 class CaseKey(Frozen):

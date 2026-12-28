@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import random
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import replace
 
-from trellis_data.ports import ReviewSheet
-from trellis_data.quality.crosscheck import CaseOutcome, ReviewRow, truncate
+from trellis_data.domain.errors import ReviewError
+from trellis_data.domain.models import ReviewStatus
+from trellis_data.ports import CaseStore, CrossCheckStore, ReviewSheet
+from trellis_data.quality.crosscheck import CaseOutcome, ReviewRow, outcome_of, truncate
 
 ANSWER_CHARS = 400
 
@@ -30,7 +32,7 @@ class ExportReview:
         previous = {row.case_id: row for row in self._sheet.read()}
         rows = []
         for outcome in chosen:
-            row = self._row(outcome, models)
+            row = review_row(outcome, models)
             old = previous.get(row.case_id)
             if old is not None:
                 row = replace(row, my_decision=old.my_decision, my_note=old.my_note)
@@ -44,15 +46,43 @@ class ExportReview:
             rows.append(row)
         return self._sheet.write(rows, models), len(rows)
 
-    @staticmethod
-    def _row(outcome: CaseOutcome, models: Sequence[str]) -> ReviewRow:
-        case = outcome.case
-        return ReviewRow(
-            case_id=case.id,
-            topic=case.category,
-            question=case.question,
-            expected_answer=case.expected_answer,
-            quote=" … ".join(case.source.passages),
-            answers={m: truncate(outcome.answers.get(m, ""), ANSWER_CHARS) for m in models},
-            flags=[f.value for f in outcome.flags] or ["sample"],
-        )
+
+def review_row(outcome: CaseOutcome, models: Sequence[str]) -> ReviewRow:
+    """One sheet row: the case, the models' shortened answers and the flags."""
+    case = outcome.case
+    return ReviewRow(
+        case_id=case.id,
+        topic=case.category,
+        question=case.question,
+        expected_answer=case.expected_answer,
+        quote=" … ".join(case.source.passages),
+        answers={m: truncate(outcome.answers.get(m, ""), ANSWER_CHARS) for m in models},
+        flags=[f.value for f in outcome.flags] or ["sample"],
+    )
+
+
+class ExportPackReview:
+    """Write a separate sheet with the cases of one pack that nobody has reviewed yet."""
+
+    def __init__(self, cases: CaseStore, store: CrossCheckStore, sheet: ReviewSheet) -> None:
+        self._cases = cases
+        self._store = store
+        self._sheet = sheet
+
+    def execute(
+        self, domain: str, pack_ids: Collection[str], models: Sequence[str], also: Collection[str]
+    ) -> tuple[str, int]:
+        """Write the sheet; `also` adds cases by id even if reviewed. Return (path, rows)."""
+        if any(row.my_decision for row in self._sheet.read()):
+            raise ReviewError("this sheet already has decisions; import it before replacing it")
+        cases = {c.id: c for c in self._cases.load(domain)}
+        unknown = sorted({*pack_ids, *also} - set(cases))
+        if unknown:
+            raise ReviewError(f"not in the {domain} cases: {', '.join(unknown[:10])}")
+        answers, grades = self._store.answers(domain), self._store.grades(domain)
+        rows = [
+            review_row(outcome_of(cases[i], models, answers, grades), models)
+            for i in sorted({*pack_ids, *also})
+            if i in also or cases[i].review_status is ReviewStatus.UNREVIEWED
+        ]
+        return self._sheet.write(rows, models), len(rows)

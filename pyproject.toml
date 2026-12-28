@@ -17,6 +17,9 @@ dependencies = [
 
 [project.optional-dependencies]
 importers = ["datasets>=2.19"]
+firestore = [
+    "google-cloud-firestore>=2.19",
+]
 
 [project.scripts]
 trellis = "trellis_cli.main:app"
@@ -67,5 +70,5 @@ plugins = ["pydantic.mypy"]
 exclude = ["*.md"]
 
 [[tool.mypy.overrides]]
-module = ["datasets", "datasets.*", "huggingface_hub", "huggingface_hub.*", "pypdf", "pypdf.*", "pyarrow", "pyarrow.*"]
+module = ["datasets", "datasets.*", "huggingface_hub", "huggingface_hub.*", "pypdf", "pypdf.*", "pyarrow", "pyarrow.*", "google", "google.*", "requests", "requests.*"]
 ignore_missing_imports = true

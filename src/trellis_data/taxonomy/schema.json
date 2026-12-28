@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Trellis sector taxonomy",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "sector", "title", "subsectors"],
+  "properties": {
+    "version": {"type": "integer", "minimum": 1},
+    "sector": {"$ref": "#/$defs/name"},
+    "title": {"type": "string", "minLength": 1},
+    "subsectors": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {"$ref": "#/$defs/name"},
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["title", "tasks"],
+        "properties": {
+          "title": {"type": "string", "minLength": 1},
+          "status": {"enum": ["active", "later"]},
+          "tasks": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {"$ref": "#/$defs/name"}
+          }
+        }
+      }
+    }
+  },
+  "$defs": {"name": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"}}
+}

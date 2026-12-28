@@ -14,6 +14,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 
+from pydantic import Field
+
 from trellis_core.domain.cases import Frozen, GraderSpec
 from trellis_data.domain.models import DraftCase
 
@@ -61,6 +63,8 @@ class GradeRecord(Frozen):
     model: str
     graders_hash: str
     results: list[bool | None]
+    # positions of graders that never decide the outcome
+    optional: list[int] = Field(default_factory=list)
 
     @property
     def complete(self) -> bool:
@@ -69,8 +73,9 @@ class GradeRecord(Frozen):
 
     @property
     def passed(self) -> bool:
-        """All graders passed (all-must-pass, like trellis_evals)."""
-        return self.complete and all(self.results)
+        """All required graders passed (all-must-pass, like trellis_evals)."""
+        required = [r for i, r in enumerate(self.results) if i not in self.optional]
+        return self.complete and all(required)
 
 
 def case_flags(graders: Sequence[GraderSpec], grades: Sequence[GradeRecord]) -> list[Flag]:
@@ -78,11 +83,12 @@ def case_flags(graders: Sequence[GraderSpec], grades: Sequence[GradeRecord]) -> 
     flags: list[Flag] = []
     if all(g.passed for g in grades):
         flags.append(Flag.TOO_EASY)
-    failing = [frozenset(i for i, r in enumerate(g.results) if r is False) for g in grades]
+    required = {i for i, g in enumerate(graders) if not g.optional}
+    failing = [frozenset(i for i in required if g.results[i] is False) for g in grades]
     if all(failing) and len(set(failing)) == 1:
         flags.append(Flag.SUSPECT_KEY)
-    judge_at = [i for i, g in enumerate(graders) if g.type == LLM_JUDGE]
-    code_at = [i for i, g in enumerate(graders) if g.type != LLM_JUDGE]
+    judge_at = [i for i, g in enumerate(graders) if g.type == LLM_JUDGE and i in required]
+    code_at = [i for i, g in enumerate(graders) if g.type != LLM_JUDGE and i in required]
     if judge_at and code_at:
         for grade in grades:
             code_pass = all(grade.results[i] for i in code_at)
@@ -124,6 +130,31 @@ class CrossCheckSummary:
     def complete(self) -> list[CaseOutcome]:
         """Fully graded cases."""
         return [o for o in self.outcomes if o.complete]
+
+
+def outcome_of(
+    case: DraftCase,
+    models: Sequence[str],
+    answers: Mapping[tuple[str, str], AnswerRecord],
+    grades: Mapping[tuple[str, str], GradeRecord],
+) -> CaseOutcome:
+    """Where one case stands, using only answers and grades that still match its content."""
+    current_q, current_g = question_hash(case), graders_hash(case.graders)
+    model_grades: dict[str, GradeRecord] = {}
+    model_answers: dict[str, str] = {}
+    for model in models:
+        answer = answers.get((case.id, model))
+        grade = grades.get((case.id, model))
+        if answer is None or answer.question_hash != current_q:
+            continue
+        model_answers[model] = answer.answer
+        if grade is not None and grade.graders_hash == current_g:
+            model_grades[model] = grade
+    outcome = CaseOutcome(case=case, grades=model_grades, answers=model_answers)
+    if not outcome.complete:
+        return outcome
+    ordered = [model_grades[m] for m in models]
+    return CaseOutcome(case, model_grades, model_answers, case_flags(case.graders, ordered))
 
 
 REVIEW_DECISIONS = ("accept", "edit", "reject")

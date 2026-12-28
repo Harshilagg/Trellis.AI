@@ -239,20 +239,22 @@ def check_self_test(cases: Sequence[DraftCase], grader: CaseGrader) -> list[Issu
 
     - The key and each good answer must pass every code grader.
     - Each bad answer must fail at least one code grader.
+    - Optional graders only need to pass the key; they can't catch a bad answer.
 
     A good answer that fails, or a bad answer that passes, is tolerated only when the case
     also has an llm_judge grader (reported as a warning so it stays visible).
     """
     issues: list[Issue] = []
     for case in cases:
-        code = _code_graders(case)
+        every = _code_graders(case)
+        code = [g for g in every if not g.optional]
         if not code:
-            issues.append(Issue(case.id, "code_grader_missing", "needs at least one code grader"))
+            issues.append(Issue(case.id, "code_grader_missing", "needs a required code grader"))
             continue
         test_case = to_test_case(case)
         soft = Severity.WARNING if case.uses_judge else Severity.ERROR
         note = " (left to llm_judge)" if case.uses_judge else ""
-        for spec in code:
+        for spec in every:
             if grader.grade(test_case, case.expected_answer, spec) is False:
                 issues.append(
                     Issue(case.id, "self_test_key", f"expected_answer fails {_describe(spec)}")

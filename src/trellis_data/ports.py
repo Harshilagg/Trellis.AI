@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from typing import Protocol
+from collections.abc import Collection, Mapping, Sequence
+from typing import Any, Protocol
 
 from trellis_core.domain.cases import Message, Provenance, TestCase
 from trellis_core.guard.llm_models import ModelsFile
 from trellis_data.domain.models import DocumentSpec, DomainConfig, DraftCase, Section
+from trellis_data.domain.tags import StoredCase
 from trellis_data.quality.crosscheck import AnswerRecord, GradeRecord, ReviewRow
 from trellis_data.quality.verification import CaseGrader as CaseGrader
 from trellis_data.quality.verification import VerificationReport
@@ -172,4 +173,33 @@ class ReviewSheet(Protocol):
 
     def write(self, rows: Sequence[ReviewRow], models: Sequence[str]) -> str:
         """Write the sheet; return where it went."""
+        ...
+
+
+class CaseRepository(Protocol):
+    """Tagged cases, addressed one by one (unlike CaseStore, which replaces a whole domain)."""
+
+    def get(self, ids: Collection[str]) -> dict[str, StoredCase]:
+        """The cases that exist among these ids."""
+        ...
+
+    def query(self, sector: str | None = None, pool: str | None = None) -> list[StoredCase]:
+        """Cases matching every given filter, ordered by id."""
+        ...
+
+    def record_hashes(self) -> dict[str, str]:
+        """Case id -> record hash of everything stored."""
+        ...
+
+    def upsert_many(self, cases: Sequence[StoredCase], seen: Mapping[str, str]) -> None:
+        """Save cases. `seen` holds the record hash you last read for each id (no entry = new);
+        raises ConflictError if a stored case no longer matches it."""
+        ...
+
+
+class SharedCaseRepository(CaseRepository, Protocol):
+    """A CaseRepository the team shares; it also holds the taxonomy and source details."""
+
+    def put_documents(self, collection: str, documents: Mapping[str, Mapping[str, Any]]) -> None:
+        """Replace small reference documents."""
         ...

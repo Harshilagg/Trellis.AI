@@ -1,0 +1,21 @@
+# Banking, financial services and insurance. Add a sector by adding a file like this one; no code changes.
+version: 1
+sector: bfsi
+title: Banking, financial services and insurance
+subsectors:
+  retail_banking:
+    title: Retail banking
+    tasks: [accounts, kyc, deposits, charges, unauthorised_transactions, complaints, atm_cash]
+  payments:
+    title: Payments
+    tasks: [upi, upi_autopay, upi_lite, cards, failed_transactions, wallets, disputes]
+  lending:
+    title: Lending
+    tasks: [digital_lending, personal_loans, home_loans, recovery_practices, nbfc, complaints, loan_terms_charges, gold_loans, microfinance]
+  insurance:
+    title: Insurance
+    tasks: [health_policy, motor, life, claims, grievances_ombudsman, policy_terms]
+  capital_markets:
+    title: Capital markets
+    status: later
+    tasks: [broking, mutual_funds, demat, complaints]

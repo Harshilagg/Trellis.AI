@@ -8,8 +8,10 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
+from typing import Any
 
-from trellis_core.domain.cases import Provenance
+from trellis_core.config.runtime import RuntimeSettings
+from trellis_core.domain.cases import Provenance, TestCase
 from trellis_core.domain.errors import TrellisError
 from trellis_core.guard.llm_guard import (
     Budget,
@@ -21,19 +23,26 @@ from trellis_core.guard.llm_guard import (
 from trellis_core.guard.llm_models import LLM, LLMRole, ModelsFile
 from trellis_data.config.yaml_domain_config import YamlDomainConfigLoader
 from trellis_data.config.yaml_models_config import YamlModelsConfigLoader
+from trellis_data.config.yaml_taxonomy import (
+    FirestoreConfig,
+    load_firestore_config,
+    load_homes,
+    load_taxonomy,
+)
 from trellis_data.domain.errors import DomainConfigError
+from trellis_data.domain.tags import StoredCase, Taxonomy, tag_cases
 from trellis_data.drafting.adapters.guidance import load_prompt, render_guidance
 from trellis_data.drafting.adapters.manual import ManualDrafter
 from trellis_data.drafting.check_drafts import CheckDrafts
 from trellis_data.drafting.draft_cases import DraftCases
-from trellis_data.packs.build_packs import BuildPublicSample
+from trellis_data.packs.build_packs import CASE_LICENCE, BuildPublicSample
 from trellis_data.ports import CaseDrafter, CaseGrader, ChatModel, PublicDatasetSource
 from trellis_data.quality.adapters.crosscheck_store import JsonlCrossCheckStore
 from trellis_data.quality.adapters.csv_review import CsvReviewSheet
 from trellis_data.quality.adapters.groq_chat import OpenAICompatChat
 from trellis_data.quality.adapters.report_writer import FileReportWriter
 from trellis_data.quality.cross_check import CrossCheck, Progress
-from trellis_data.quality.export_review import ExportReview
+from trellis_data.quality.export_review import ExportPackReview, ExportReview
 from trellis_data.quality.import_review import ImportReview
 from trellis_data.quality.verify_cases import VerifyCases
 from trellis_data.sources.adapters.extractors.file_extractor import FileDocumentExtractor
@@ -44,13 +53,18 @@ from trellis_data.sources.build_registry import BuildRegistry
 from trellis_data.sources.import_public import ImportPublic
 from trellis_data.sources.ingest_documents import IngestDocuments
 from trellis_data.sources.public import PublicDatasetSpec
+from trellis_data.storage.firestore_setup import DatabaseFacts, open_firestore
 from trellis_data.storage.jsonl_store import (
     JsonlCaseStore,
     JsonlPublicCaseStore,
     JsonlSectionStore,
+    read_jsonl,
 )
+from trellis_data.storage.local_store import LocalJsonStore
+from trellis_data.sync.push_cases import PushCases
 
 PROMPT_VERSION = "v1"
+CONFIDENTIAL = "confidential_source"
 CROSS_CHECK_SEED = 20261223
 JudgingGraderFactory = Callable[[ChatModel], CaseGrader]
 
@@ -287,9 +301,83 @@ class DataContainer:
         """review.csv export."""
         return ExportReview(CsvReviewSheet(self.paths.review_sheet, self.paths.root), seed)
 
-    def import_review(self) -> ImportReview:
-        """review.csv import."""
-        return ImportReview(CsvReviewSheet(self.paths.review_sheet, self.paths.root), self.cases)
+    def export_pack_review(self, sheet: Path) -> ExportPackReview:
+        """Sheet with one pack's unreviewed cases."""
+        return ExportPackReview(
+            self.cases,
+            JsonlCrossCheckStore(self.paths.crosscheck),
+            CsvReviewSheet(sheet, self.paths.root),
+        )
+
+    def import_review(self, sheet: Path | None = None) -> ImportReview:
+        """Review sheet import (default: review.csv)."""
+        return ImportReview(
+            CsvReviewSheet(sheet or self.paths.review_sheet, self.paths.root), self.cases
+        )
+
+    @cached_property
+    def runtime(self) -> RuntimeSettings:
+        """Local folders and the credentials path, from the environment."""
+        return RuntimeSettings.from_env(os.environ)
+
+    @cached_property
+    def taxonomy(self) -> Taxonomy:
+        """Every sector tree."""
+        return load_taxonomy()
+
+    @cached_property
+    def firestore_config(self) -> FirestoreConfig:
+        """config/firestore.yaml."""
+        return load_firestore_config(self.paths.root / "config" / "firestore.yaml")
+
+    def _confidential(self, domain: str) -> frozenset[str]:
+        documents = self.configs.load(domain).documents
+        return frozenset(d.doc_id for d in documents if CONFIDENTIAL in d.flags)
+
+    def tagged_cases(self, domain: str) -> list[StoredCase]:
+        """The domain's local drafts with their approved homes and tags."""
+        sample = self.packs / f"{self.configs.load(domain).pack_stem}_v0_public_sample.jsonl"
+        public = read_jsonl(sample, TestCase) if sample.is_file() else []
+        licences = {
+            doc: f"{CASE_LICENCE}; quotes: {publisher} ({terms})"
+            for doc, (publisher, terms) in self._source_terms(domain).items()
+        }
+        return tag_cases(
+            self.cases.load(domain),
+            load_homes(self.paths.interim / domain / "homes.yaml"),
+            frozenset(c.id for c in public),
+            self._confidential(domain),
+            licences,
+            self.taxonomy,
+        )
+
+    def reference_documents(self, domain: str) -> dict[str, dict[str, dict[str, Any]]]:
+        """taxonomy/ and sources/ documents. Confidential sources are left out entirely."""
+        terms = self._source_terms(domain)
+        hidden = self._confidential(domain)
+        return {
+            "taxonomy": {k: v.model_dump(mode="json") for k, v in self.taxonomy.sectors.items()},
+            "sources": {
+                d.doc_id: {
+                    "title": d.title,
+                    "source_url": d.source_url,
+                    "effective_date": d.effective_date.isoformat() if d.effective_date else None,
+                    "publisher": terms[d.doc_id][0],
+                    "licence": terms[d.doc_id][1],
+                    "sector": domain,
+                }
+                for d in self.configs.load(domain).documents
+                if d.doc_id not in hidden
+            },
+        }
+
+    def push_cases(self) -> tuple[PushCases, DatabaseFacts]:
+        """Push use case, with the facts to check before writing."""
+        client, facts = open_firestore(self.runtime.firestore_credentials, self.paths.root)
+        from trellis_data.storage.firestore_store import FirestoreBudget, FirestoreStore
+
+        shared = FirestoreStore(client, FirestoreBudget(client, self.firestore_config))
+        return PushCases(shared, LocalJsonStore(self.runtime.home / "restricted")), facts
 
     def guidance(self, domain: str) -> str:
         """Drafting guidance (generic prompt + this domain's rules and targets)."""

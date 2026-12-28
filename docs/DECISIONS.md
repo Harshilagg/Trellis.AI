@@ -68,3 +68,12 @@ Short record of choices made while building Trellis Evals, and why.
     (`tests/core/test_golden_hashes.py`). A changed hash would silently discard days of free quota.
 29. **Review import is all-or-nothing** and shows its changes unless given `--yes`. Quotes and
     graders can't be edited from the spreadsheet; they are changed by hand and re-verified.
+30. **A grader can be `optional`:** it is run and reported, but never decides the verdict. The
+    field is written only when true, so hashes of existing graders don't change.
+31. **Two hashes per stored case.** `content_hash` covers the question, answer and grading, and
+    is what packs will pin. `record_hash` covers everything, and tells a push what changed.
+32. **`trellis data push` is a dry run unless given `--yes`,** and refuses to write if the
+    database has the wrong region or edition, or if its access rules aren't confirmed deny-all.
+33. **Restricted cases and the details of their source are never uploaded.** `FirestoreStore`
+    refuses them itself, so no command can get this wrong.
+34. **`risk_level` starts as `unrated`.** A reviewer sets it; Trellis doesn't guess it.

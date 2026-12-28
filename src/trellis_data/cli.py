@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import csv
+from collections import Counter
+from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
@@ -16,12 +19,16 @@ from trellis_core.cli.common import (
     print_free_evidence,
     usage_table,
 )
+from trellis_core.domain.cases import TestCase
 from trellis_core.guard.llm_guard import append_run_log, check_env_file
 from trellis_data.container import DataContainer, DataPaths, JudgingGraderFactory
+from trellis_data.domain.errors import StorageError
 from trellis_data.packs.build_packs import describe
 from trellis_data.ports import CaseGrader
 from trellis_data.quality.crosscheck import CrossCheckSummary, Flag
-from trellis_data.storage.jsonl_store import write_jsonl
+from trellis_data.storage.jsonl_store import read_jsonl, write_jsonl
+from trellis_data.sync.catalogue import catalogue as catalogue_rows
+from trellis_data.sync.push_cases import PushPlan
 
 app = typer.Typer(help="Build verified eval packs from source documents.", no_args_is_help=True)
 
@@ -267,6 +274,25 @@ def _print_cross_check_tables(summary: CrossCheckSummary) -> None:
     console.print(rates)
 
 
+@app.command("review-pack")
+@handle_errors
+def review_pack(
+    pack: Annotated[Path, typer.Argument(help="Pack whose unreviewed cases you want to see.")],
+    domain: DomainOpt = "bfsi",
+    root: RootOpt = Path("."),
+    also: Annotated[
+        list[str] | None, typer.Option(help="Add this case id even if already reviewed.")
+    ] = None,
+) -> None:
+    """Write data/review/<pack>.csv with the pack's unreviewed cases (calls no model)."""
+    container = _container(root)
+    ids = {case.id for case in read_jsonl(pack, TestCase)}
+    names = [llm.name for llm in container.cross_check_models()[0]]
+    sheet = container.paths.review_sheet.with_name(f"{pack.stem}.csv")
+    where, rows = container.export_pack_review(sheet).execute(domain, ids, names, set(also or ()))
+    console.print(f"review sheet: {where} ({rows} rows)", markup=False)
+
+
 @app.command("review-import")
 @handle_errors
 def review_import(
@@ -275,9 +301,14 @@ def review_import(
     yes: Annotated[
         bool, typer.Option("--yes", help="Save the changes (default: only show).")
     ] = False,
+    sheet: Annotated[
+        Path | None, typer.Option(help="Sheet to read (default: data/review/review.csv).")
+    ] = None,
 ) -> None:
-    """Apply the accept / edit / reject decisions in data/review/review.csv."""
-    result = _container(root).import_review().execute(domain, apply=yes)
+    """Apply the accept / edit / reject decisions in a review sheet."""
+    if sheet is not None and not sheet.is_file():
+        raise typer.BadParameter(f"no such sheet: {sheet}")
+    result = _container(root).import_review(sheet).execute(domain, apply=yes)
     table = Table("decision", "cases", title="Review decisions")
     table.add_row("accept", str(len(result.accepted)))
     table.add_row("edit", str(len(result.edited)))
@@ -318,3 +349,95 @@ def build_pack(
     console.print(f"{len(cases)} cases -> {path.relative_to(container.paths.root)}")
     for key in ("topic", "language", "behaviour", "difficulty"):
         console.print(f"  {key}: {describe(cases, key)}", markup=False)
+
+
+@app.command()
+@handle_errors
+def catalogue(
+    domain: DomainOpt = "bfsi",
+    root: RootOpt = Path("."),
+    csv_path: Annotated[Path | None, typer.Option("--csv", help="Also write this CSV.")] = None,
+) -> None:
+    """Count cases per task, and show the gaps in every sector."""
+    container = _container(root)
+    rows = catalogue_rows(container.tagged_cases(domain), container.taxonomy)
+    table = Table("subsector", "cases", "scorable", "public", "restricted", "tasks with no cases")
+    for where in dict.fromkeys((r.sector, r.subsector, r.status) for r in rows):
+        group = [r for r in rows if (r.sector, r.subsector, r.status) == where]
+        gaps = ", ".join(r.task for r in group if not r.cases)
+        table.add_row(
+            f"{where[0]}.{where[1]}" + (" (later)" if where[2] == "later" else ""),
+            *(str(sum(getattr(r, k) for r in group)) for k in COUNTS),
+            gaps or "-",
+        )
+    table.add_row("total", *(str(sum(getattr(r, k) for r in rows)) for k in COUNTS), "")
+    console.print(table)
+    if csv_path is not None:
+        with csv_path.open("w", encoding="utf-8-sig", newline="") as handle:
+            writer = csv.DictWriter(handle, fieldnames=list(asdict(rows[0])))
+            writer.writeheader()
+            writer.writerows(asdict(r) for r in rows)
+        console.print(f"wrote {csv_path}", markup=False)
+
+
+COUNTS = ("cases", "scorable", "public", "restricted")
+
+
+@app.command()
+@handle_errors
+def push(
+    domain: DomainOpt = "bfsi",
+    root: RootOpt = Path("."),
+    yes: Annotated[
+        bool, typer.Option("--yes", help="Write to Firestore (default: only show the plan).")
+    ] = False,
+) -> None:
+    """Push tagged cases to Firestore. Restricted cases stay in ~/.trellis/restricted."""
+    check_env_file(ENV_FILE)
+    container = _container(root)
+    cases = container.tagged_cases(domain)
+    if not container.verify().execute(domain).ok:
+        raise typer.BadParameter("verify fails; fix the cases before pushing")
+    use_case, facts = container.push_cases()
+    plan = use_case.plan(cases, container.reference_documents(domain))
+    _print_push_plan(plan)
+    config = container.firestore_config
+    console.print(
+        f"Database: {facts.location or 'unknown region'}, {facts.edition or 'unknown edition'}"
+    )
+    for name in facts.unknown():
+        console.print(f"[yellow]could not check: {name}[/]")
+    problems = facts.problems(config)
+    for problem in problems:
+        console.print(f"[red]blocked:[/] {problem}")
+    if not yes:
+        console.print("Dry run: nothing written. Add --yes to push.")
+        return
+    if problems:
+        raise StorageError("push refused; fix the blocked items above first")
+    use_case.apply(plan)
+    console.print(f"[green]pushed {len(plan.create) + len(plan.update)} cases[/]")
+
+
+def _print_push_plan(plan: PushPlan) -> None:
+    table = Table("what", "count", "where", title="Push plan")
+    table.add_row("new cases", str(len(plan.create)), "cases/{case_id}")
+    table.add_row("changed cases", str(len(plan.update)), "cases/{case_id} + old version")
+    table.add_row("unchanged cases", str(plan.unchanged), "-")
+    for collection, documents in plan.documents.items():
+        table.add_row(f"{collection} documents", str(len(documents)), f"{collection}/{{id}}")
+    table.add_row("restricted cases", str(len(plan.restricted)), "this computer only")
+    if plan.remote_only:
+        table.add_row("only in Firestore", str(len(plan.remote_only)), "left alone")
+    console.print(table)
+    pushed = [c.tags for c in [*plan.create, *plan.update]]
+    for label, values in (
+        ("home", [f"{t.sector}.{t.subsector}" for t in pushed]),
+        ("pool", [t.pool.value for t in pushed]),
+        ("review", [t.review_status.value for t in pushed]),
+        ("use", [t.use.value for t in pushed]),
+        ("risk level", [t.risk_level.value for t in pushed]),
+    ):
+        counts = ", ".join(f"{k} {n}" for k, n in Counter(values).most_common())
+        console.print(f"  {label}: {counts or '-'}", markup=False)
+    console.print(f"At most {plan.max_writes} writes, plus a few for the usage counter.")

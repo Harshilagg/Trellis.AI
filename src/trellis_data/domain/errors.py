@@ -30,3 +30,19 @@ class ReviewError(TrellisError):
 
 class ModelCallError(DataError):
     """A model call failed after retries (network, 5xx, bad request, empty reply)."""
+
+
+class TagError(DataError):
+    """Cases don't fit the taxonomy or the pool rules."""
+
+
+class StorageError(DataError):
+    """The case store is unreachable, wrongly set up or unsafe to write to."""
+
+
+class StorageCapReached(StorageError):
+    """Today's free Firestore budget is used up; run the command again tomorrow."""
+
+
+class ConflictError(StorageError):
+    """Someone else changed a case since it was read; nothing was written."""

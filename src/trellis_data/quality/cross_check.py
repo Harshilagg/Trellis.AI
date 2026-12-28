@@ -19,11 +19,10 @@ from trellis_data.ports import CaseGrader, CaseStore, ChatModel, CrossCheckStore
 from trellis_data.quality.crosscheck import (
     LLM_JUDGE,
     AnswerRecord,
-    CaseOutcome,
     CrossCheckSummary,
     GradeRecord,
-    case_flags,
     graders_hash,
+    outcome_of,
     question_hash,
 )
 
@@ -122,10 +121,11 @@ class CrossCheck:
                     grades[key] = grade
                     status = "pass" if grade.passed else ("fail" if grade.complete else "pending")
                     self._progress(f"{case.id} {model.name}: {status}")
-        outcomes = [self._outcome(c, answers, grades) for c in all_cases]
+        names = [m.name for m in self._models]
+        outcomes = [outcome_of(c, names, answers, grades) for c in all_cases]
         return CrossCheckSummary(
             outcomes=outcomes,
-            models=[m.name for m in self._models],
+            models=names,
             calls=calls,
             capped=capped,
             failures=failures,
@@ -165,28 +165,9 @@ class CrossCheck:
         if previous is not None and previous.results == results:
             return None
         return GradeRecord(
-            case_id=case.id, model=answer.model, graders_hash=current, results=results
+            case_id=case.id,
+            model=answer.model,
+            graders_hash=current,
+            results=results,
+            optional=[i for i, spec in enumerate(case.graders) if spec.optional],
         )
-
-    def _outcome(
-        self,
-        case: DraftCase,
-        answers: dict[tuple[str, str], AnswerRecord],
-        grades: dict[tuple[str, str], GradeRecord],
-    ) -> CaseOutcome:
-        current_q, current_g = question_hash(case), graders_hash(case.graders)
-        model_grades: dict[str, GradeRecord] = {}
-        model_answers: dict[str, str] = {}
-        for model in self._models:
-            answer = answers.get((case.id, model.name))
-            grade = grades.get((case.id, model.name))
-            if answer is None or answer.question_hash != current_q:
-                continue
-            model_answers[model.name] = answer.answer
-            if grade is not None and grade.graders_hash == current_g:
-                model_grades[model.name] = grade
-        outcome = CaseOutcome(case=case, grades=model_grades, answers=model_answers)
-        if not outcome.complete:
-            return outcome
-        ordered = [model_grades[m.name] for m in self._models]
-        return CaseOutcome(case, model_grades, model_answers, case_flags(case.graders, ordered))

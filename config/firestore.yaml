@@ -1,0 +1,9 @@
+# Firestore free tier (Spark): 50,000 reads, 20,000 writes, 20,000 deletes a day.
+# Trellis stops at 90% of each. Higher values are refused by the loader.
+# This project holds Trellis' own cases only. Client data goes in a separate project in
+# asia-south1 (see docs/architecture.md).
+location: nam5             # can't be changed after the database is created
+edition: STANDARD
+max_reads_per_day: 45000
+max_writes_per_day: 18000
+max_deletes_per_day: 18000

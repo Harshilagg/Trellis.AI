@@ -4,7 +4,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    field_validator,
+    model_serializer,
+)
 
 from trellis_core.domain.enums import Category, Role
 
@@ -31,10 +38,22 @@ class ToolSpec(Frozen):
 
 
 class GraderSpec(Frozen):
-    """Declares which grader to apply to a case and with which parameters."""
+    """Declares which grader to apply to a case and with which parameters.
+
+    An optional grader is run and reported, but its result never fails the case.
+    """
 
     type: str = Field(min_length=1)
     params: dict[str, Any] = Field(default_factory=dict)
+    optional: bool = False
+
+    @model_serializer(mode="wrap")
+    def _omit_default(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """Write `optional` only when set, so hashes of all other graders stay the same."""
+        data: dict[str, Any] = handler(self)
+        if not self.optional:
+            data.pop("optional", None)
+        return data
 
 
 class TestCase(Frozen):
