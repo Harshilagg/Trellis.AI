@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 
 from trellis_app.domain.models import OPEN_STATES, Job, JobState
 from trellis_app.ports import WorkerStore
+from trellis_core.domain.enums import Verdict
 from trellis_core.domain.errors import TrellisError
 from trellis_core.domain.results import CaseResult
 from trellis_core.ports.evaluation import Clock
@@ -39,12 +40,16 @@ class _Tracker:
         """Called once, with what is left to do."""
         self._save(
             total=total, done=already_done, done_at_start=already_done, errors=0,
-            started_at=self._clock.now(),
+            not_answered=0, started_at=self._clock.now(),
         )  # fmt: skip
 
     def on_result(self, result: CaseResult) -> None:
         """Called after each saved answer."""
-        self._save(done=self.job.done + 1, errors=self.job.errors + (result.error is not None))
+        self._save(
+            done=self.job.done + 1,
+            errors=self.job.errors + (result.verdict is Verdict.ERROR),
+            not_answered=self.job.not_answered + (result.verdict is Verdict.NOT_ANSWERED),
+        )
 
 
 class Worker:

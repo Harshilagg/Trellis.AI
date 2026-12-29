@@ -1,33 +1,47 @@
 import { defineConfig, devices } from '@playwright/test';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 
-const PORT = 4310;
+export const WEB = 3100;
+export const API = 8700;
+export const BOTS = 8701;
+const home = path.join(tmpdir(), 'trellis-browser-tests');
 
+/** Starts all of Trellis with a store of its own, and some systems to test. Never the user's data. */
 export default defineConfig({
   testDir: './tests',
-  timeout: 120_000,
-  fullyParallel: true,
-  workers: 4,
+  timeout: 45_000,
+  workers: 2,
   reporter: [['list']],
-  use: { baseURL: `http://127.0.0.1:${PORT}`, ...devices['Desktop Chrome'], deviceScaleFactor: 1 },
-  webServer: {
-    command: `node scripts/serve.mjs out`,
-    url: `http://127.0.0.1:${PORT}/`,
-    reuseExistingServer: true,
-    env: { PORT: String(PORT) },
+  use: {
+    baseURL: `http://127.0.0.1:${WEB}`,
+    ...devices['Desktop Chrome'],
+    channel: 'chrome',
+    // or a check may see a colour halfway through a fade
+    contextOptions: { reducedMotion: 'reduce' },
+    screenshot: 'only-on-failure',
   },
-  projects: [
+  webServer: [
     {
-      name: 'visual',
-      testDir: './tests/visual',
-      use: { contextOptions: { reducedMotion: 'reduce' } },
+      command: `python3 tests/bots.py ${BOTS}`,
+      url: `http://127.0.0.1:${BOTS}/`,
     },
-    /* Motion on: the three WebGL canvases need a GPU, so use installed Chrome. Playwright's
-       headless shell renders WebGL in software at a few frames a second. */
     {
-      name: 'behaviour',
-      testDir: './tests/behaviour',
-      use: { channel: 'chrome', contextOptions: { reducedMotion: 'no-preference' } },
+      command: `sh -c 'rm -rf "$TRELLIS_HOME" && exec uv run trellis app start --port ${WEB} --api-port ${API}'`,
+      cwd: '..',
+      url: `http://127.0.0.1:${WEB}/`,
+      timeout: 180_000,
+      gracefulShutdown: { signal: 'SIGTERM', timeout: 12_000 },
+      env: {
+        TRELLIS_HOME: home,
+        TRELLIS_SECRET_KEY: 'only-for-browser-tests-0123456789abcdef',
+        TRELLIS_ACCESS_PASSWORD: '',
+        // makes models appear as set up. No test starts a run with one, so nothing is ever sent.
+        GROQ_API_KEY: 'not-a-real-key-for-browser-tests',
+        GROQ_API_KEY_2: '',
+        GEMINI_API_KEY: '',
+        OPENROUTER_API_KEY: '',
+      },
     },
-    { name: 'a11y', testDir: './tests/a11y', use: { channel: 'chrome' } },
   ],
 });

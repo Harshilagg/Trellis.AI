@@ -32,7 +32,7 @@ def for_models(
             days = max(days, days_needed(shared[info.provider], left, info.provider_limit))
         lines.append(
             RequestEstimate(
-                name=info.name, key=info.key, purpose=purpose, requests=requests,
+                name=info.name, purpose=purpose, requests=requests,
                 left_today=info.left, daily_limit=info.limit, days=days,
             )
         )  # fmt: skip

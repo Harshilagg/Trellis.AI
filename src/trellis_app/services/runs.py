@@ -32,10 +32,12 @@ from trellis_app.domain.models import (
 from trellis_app.ports import CaseLibrary, ClientStore, ModelBudgets
 from trellis_app.services.audit import Audit
 from trellis_app.services.packs import PackService
+from trellis_app.services.targets import NOT_READY
 from trellis_core.domain.cases import TestCase, TestPack
 from trellis_core.ports.evaluation import Clock
 
 WORKER_SILENT = timedelta(seconds=60)
+SAMPLE_NAME = "BFSI India sample v0"
 NOT_ALLOWED = (
     "your data may not be sent to {}. Allow the provider in the data settings, if its terms permit "
     "that, or run without the judge and with your own system"
@@ -95,11 +97,13 @@ class RunService:
     # ------------------------------------------------------------ planning
 
     def _plan(self, ctx: Context, spec: RunSpec) -> _Plan:
-        target = self._store.target(ctx.org_id, spec.target_id) if spec.target_id else None
+        target = self._store.target(ctx.workspace_id, spec.target_id) if spec.target_id else None
         cases, names = self._choose_cases(ctx, spec)
         system_prompt = spec.system_prompt or (target.system_prompt if target else None)
         context = spec.context or (target.context if target else None)
         if target is not None:
+            if not target.is_ready:
+                raise Invalid(NOT_READY.format(target.name))
             for slot, value in (("system_prompt", system_prompt), ("context", context)):
                 if value and not target.has_slot(slot):
                     raise Invalid(f"this target's request_template has no {{{slot}}} slot")
@@ -117,6 +121,8 @@ class RunService:
         judge = self._budgets.judge(spec.holds_client_data) if spec.judge else None
         if spec.judge and judge is None:
             raise Invalid("no judge is configured for this run; run without it")
+        if no_key := [m.name for m in (*models, *([judge] if judge else [])) if not m.ready]:
+            raise Invalid(f"{', '.join(no_key)} has no key yet: add it to .env and start again")
         if judge is not None and (same := [m.name for m in models if m.maker == judge.maker]):
             raise Invalid(
                 f"the judge ({judge.name}) can't grade {', '.join(same)}: same maker. Leave out "
@@ -138,14 +144,11 @@ class RunService:
         if spec.trellis:
             found = self._library.choose(spec.trellis)
             if not found:
-                raise Invalid(
-                    "Trellis has no cases there yet; choose another part of the catalogue"
-                )
+                raise Invalid("there are no cases there yet; choose another part of the catalogue")
             cases += found
-            wanted = (
-                ".".join(p for p in (c.sector, c.subsector, c.task) if p) for c in spec.trellis
-            )
-            names.append(f"Trellis {', '.join(wanted)}")
+            parts = [" ".join(p for p in (c.subsector, c.task) if p) for c in spec.trellis]
+            part = "" if "" in parts else f": {', '.join(parts).replace('_', ' ')}"
+            names.append(SAMPLE_NAME + part)
         if spec.max_cases is not None and len(cases) > spec.max_cases:
             # the same spread-out sample every time, not just the first topics
             ranked = sorted(cases, key=lambda c: hashlib.sha256(c.id.encode()).hexdigest())
@@ -154,7 +157,7 @@ class RunService:
         try:
             TestPack(name="check", cases=cases)
         except ValidationError:
-            raise Invalid("a client case has the same id as a Trellis case; rename it") from None
+            raise Invalid("a client case has the same id as a sample case; rename it") from None
         return cases, names
 
     def _refused(self, ctx: Context, spec: RunSpec, plan: _Plan) -> list[str]:
@@ -167,7 +170,7 @@ class RunService:
     def _allowed(self, ctx: Context) -> frozenset[str]:
         """What the client allowed, as far as the providers' terms still permit it."""
         fit = {p.name for p in self._budgets.providers() if p.can_be_allowed}
-        return self._store.allowed_providers(ctx.org_id) & fit
+        return self._store.allowed_providers(ctx.workspace_id) & fit
 
     def estimate(self, ctx: Context, spec: RunSpec) -> Estimate:
         """What the run would take. Sends nothing."""
@@ -181,11 +184,11 @@ class RunService:
         subjects = len(plan.models) or 1
         if plan.target is not None:
             t = plan.target
-            used = self._store.requests_today(ctx.org_id, t.id, self._clock.now())
+            used = self._store.requests_today(ctx.workspace_id, t.id, self._clock.now())
             left = max(0, t.daily_request_cap - used)
             lines.append(
                 RequestEstimate(
-                    name=t.name, key="your key" if t.has_key else "no key", purpose="target",
+                    name=t.name, purpose="target",
                     requests=requests, left_today=left, daily_limit=t.daily_request_cap,
                     days=days_needed(requests, left, t.daily_request_cap),
                 )
@@ -231,56 +234,68 @@ class RunService:
         now = self._clock.now()
         subjects = [plan.target.name] if plan.target else [m.name for m in plan.models]
         run = Run(
-            id=new_id("run"), org_id=ctx.org_id, spec=spec, subjects=subjects,
+            id=new_id("run"), workspace_id=ctx.workspace_id, user_id=ctx.user_id, spec=spec,
+            subjects=subjects,
             pack_name=plan.pack_name, fingerprint=fingerprint(plan.cases), cases=len(plan.cases),
             answers=len(plan.cases) * spec.repeats * len(subjects),
             system_prompt=plan.system_prompt, judge=plan.judge.name if plan.judge else None,
             providers=sorted({m.provider for m in plan.outside}), created_at=now,
         )  # fmt: skip
         job = Job(
-            id=new_id("job"), org_id=ctx.org_id, run_id=run.id, total=run.answers, created_at=now
+            id=new_id("job"),
+            workspace_id=ctx.workspace_id,
+            user_id=ctx.user_id,
+            run_id=run.id,
+            total=run.answers,
+            created_at=now,
         )
         self._store.save_run(run, TestPack(name=plan.pack_name, cases=plan.cases), job)
         sent = ", ".join(run.providers) if spec.holds_client_data else ""
         self._audit.record(
             ctx, "start run", run=run.id, subjects=", ".join(subjects),
-            client_data_sent_to=sent or "no outside model",
+            client_data_sent_to=sent or "no outside model", **_about(run),
         )  # fmt: skip
         return self._view(run, job)
 
     def cancel(self, ctx: Context, run_id: str) -> RunView:
         """Stop a run. Answers so far are kept."""
-        run, job = self._store.run(ctx.org_id, run_id), self._store.job(ctx.org_id, run_id)
+        run, job = (
+            self._store.run(ctx.workspace_id, run_id),
+            self._store.job(ctx.workspace_id, run_id),
+        )
         stopped = job.model_copy(
             update={
                 "state": JobState.CANCELLED, "message": "cancelled", "resume_at": None,
                 "finished_at": self._clock.now(),
             }
         )  # fmt: skip
-        if not self._store.change_state(ctx.org_id, run_id, set(OPEN_STATES), stopped):
+        if not self._store.change_state(ctx.workspace_id, run_id, set(OPEN_STATES), stopped):
             raise Conflict("this run is already over")
-        self._audit.record(ctx, "cancel run", run=run_id)
+        self._audit.record(ctx, "cancel run", run=run_id, **_about(run))
         return self._view(run, stopped)
 
     def stop_disallowed(self, ctx: Context) -> list[str]:
         """Cancel open runs that would send data to a provider that is no longer allowed."""
         allowed = self._allowed(ctx)
         stopped = []
-        for run in self._store.runs(ctx.org_id):
+        for run in self._store.runs(ctx.workspace_id):
             if not run.refused_providers(allowed):
                 continue
-            if self._store.job(ctx.org_id, run.id).state in OPEN_STATES:
+            if self._store.job(ctx.workspace_id, run.id).state in OPEN_STATES:
                 self.cancel(ctx, run.id)
                 stopped.append(run.id)
         return stopped
 
     def resume(self, ctx: Context, run_id: str) -> RunView:
         """Queue a stopped run again. Only what is missing, or ended in an error, is asked."""
-        run, job = self._store.run(ctx.org_id, run_id), self._store.job(ctx.org_id, run_id)
-        if job.state is JobState.DONE and not job.errors:
+        run, job = (
+            self._store.run(ctx.workspace_id, run_id),
+            self._store.job(ctx.workspace_id, run_id),
+        )
+        if job.state is JobState.DONE and not (job.errors or job.not_answered):
             raise Conflict("this run is complete")
         if run.spec.target_id:
-            self._store.target(ctx.org_id, run.spec.target_id)  # it may have been removed
+            self._store.target(ctx.workspace_id, run.spec.target_id)  # it may have been removed
         if refused := run.refused_providers(self._allowed(ctx)):
             raise Conflict(NOT_ALLOWED.format(", ".join(refused)))
         queued = job.model_copy(
@@ -288,21 +303,24 @@ class RunService:
                 "state": JobState.QUEUED, "message": "", "resume_at": None, "finished_at": None,
             }
         )  # fmt: skip
-        allowed = {JobState.FAILED, JobState.CANCELLED, JobState.PAUSED, JobState.DONE}
-        if not self._store.change_state(ctx.org_id, run_id, allowed, queued):
+        allowed = set(JobState) - {JobState.QUEUED, JobState.RUNNING}
+        if not self._store.change_state(ctx.workspace_id, run_id, allowed, queued):
             raise Conflict("this run is already queued or running")
-        self._audit.record(ctx, "resume run", run=run_id)
+        self._audit.record(ctx, "resume run", run=run_id, **_about(run))
         return self._view(run, queued)
 
     def all(self, ctx: Context) -> list[RunView]:
         """Newest first."""
         return [
-            self._view(r, self._store.job(ctx.org_id, r.id)) for r in self._store.runs(ctx.org_id)
+            self._view(r, self._store.job(ctx.workspace_id, r.id))
+            for r in self._store.runs(ctx.workspace_id)
         ]
 
     def get(self, ctx: Context, run_id: str) -> RunView:
         """One run."""
-        return self._view(self._store.run(ctx.org_id, run_id), self._store.job(ctx.org_id, run_id))
+        return self._view(
+            self._store.run(ctx.workspace_id, run_id), self._store.job(ctx.workspace_id, run_id)
+        )
 
     # ------------------------------------------------------------ progress
 
@@ -321,8 +339,8 @@ class RunService:
             run=run,
             progress=Progress(
                 state=job.state, message=job.message, next_step=self._next_step(job),
-                total=job.total, done=job.done, errors=job.errors, resume_at=job.resume_at,
-                estimated_finish=finish,
+                total=job.total, done=job.done, errors=job.errors,
+                not_answered=job.not_answered, resume_at=job.resume_at, estimated_finish=finish,
             ),
         )  # fmt: skip
 
@@ -333,9 +351,16 @@ class RunService:
             JobState.QUEUED: "Waiting for its turn; it starts by itself.",
             JobState.RUNNING: "You can close this page; the run goes on.",
             JobState.PAUSED: "It goes on by itself when the limit frees up. Keep the worker on.",
-            JobState.DONE: "Resume to retry the errors, or read the results."
-            if job.errors
+            JobState.DONE: "Resume to ask the missing cases again, or read the results."
+            if job.errors or job.not_answered
             else "Read the results, compare with another run, or export a report.",
             JobState.FAILED: "Fix the problem, test the connection, then resume.",
+            JobState.TARGET_UNAVAILABLE: "Check that your system is running and test the "
+            "connection, then resume. Finished answers are kept.",
             JobState.CANCELLED: "Resume to go on from here. Finished answers are kept.",
         }[job.state]
+
+
+def _about(run: Run) -> dict[str, str]:
+    """The system of a run, for its activity list."""
+    return {"target_id": run.spec.target_id} if run.spec.target_id else {}

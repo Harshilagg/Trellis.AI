@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{ (manifest.label ~ ' · ') if manifest.label }}Trellis Evals · {{ manifest.pack_name }}</title>
+<title>{{ (manifest.label ~ ' · ') if manifest.label }}Evals · {{ manifest.pack_name }}</title>
 <style>
   :root {
     --bg: #f7f7f5; --surface: #ffffff; --text: #1d1d1b; --muted: #6b6b66; --border: #e3e3de;
@@ -102,12 +102,13 @@
   {% for t in targets %}
     <div class="card">
       <h3>{{ t.target }}</h3>
-      <div class="big">{{ t.overall.pass_rate | pct }}</div>
+      <div class="big">{{ t.overall.pass_rate | pct if t.overall.decided else "no result yet" }}</div>
       <div class="ci">Margin of error (95% CI): {{ t.overall | ci }}</div>
       <div class="bar"><span style="width: {{ ((t.overall.pass_rate or 0) * 100) | round(1) }}%"></span></div>
       <dl>
         <dt>Passed / decided</dt><dd>{{ counts(t.overall) }}</dd>
         <dt>Failed · errors · skipped or awaiting judge</dt><dd>{{ t.overall.failed }} · {{ t.overall.errors }} · {{ t.overall.skipped }}</dd>
+        {% if t.overall.not_answered %}<dt>Not answered, not counted</dt><dd>{{ t.overall.not_answered }}</dd>{% endif %}
         <dt>Latency p50 / p95</dt><dd>{{ t.latency_p50_ms | ms }} / {{ t.latency_p95_ms | ms }}</dd>
         <dt>Cost per 1,000 requests</dt><dd>{{ t.cost_per_1k_requests_usd | usd }}</dd>
         <dt>Tokens in / out</dt><dd>{{ "{:,}".format(t.input_tokens) }} / {{ "{:,}".format(t.output_tokens) }}</dd>
@@ -181,6 +182,24 @@
       </tbody>
     </table>
   </div>
+
+  {% if not_answered %}
+  <h2>Not answered ({{ not_answered | length }})</h2>
+  <p class="meta small">The target was unavailable for these cases. They are not in any pass rate.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Case</th><th>Target</th><th>What happened</th></tr></thead>
+    <tbody>{% for r in not_answered %}<tr><td>{{ r.case_id }}</td><td>{{ r.target }}</td><td>{{ r.error }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% endif %}
+
+  {% if optional_missed %}
+  <h2>Optional points missed ({{ optional_missed | length }})</h2>
+  <p class="meta small">For information: these never fail a case.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Case</th><th>Target</th><th>Reason</th></tr></thead>
+    <tbody>{% for r, reason in optional_missed %}<tr><td>{{ r.case_id }}</td><td>{{ r.target }}</td><td>{{ reason }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% endif %}
 
   <h2>Failures ({{ failures | length }})</h2>
   {% if failures %}

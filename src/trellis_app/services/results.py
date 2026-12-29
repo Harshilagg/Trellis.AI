@@ -38,11 +38,13 @@ TAGS = ("subsector", "task", "language", "difficulty", "behaviour")
 
 
 def score(stats: Stats) -> Score:
-    """Counts as a pass rate with its margin of error."""
-    low, high = stats.ci95 or (None, None)
+    """Counts as a pass rate with its margin of error. Without any answer there is neither."""
+    decided = 0 if stats.unanswered else stats.decided
+    low, high = (stats.ci95 if decided else None) or (None, None)
     return Score(
-        passed=stats.passed, decided=stats.decided, failed=stats.failed, errors=stats.errors,
-        skipped=stats.skipped, pass_rate=stats.pass_rate, low=low, high=high,
+        passed=stats.passed, decided=decided, failed=stats.failed, errors=stats.errors,
+        skipped=stats.skipped, not_answered=stats.not_answered,
+        pass_rate=stats.pass_rate if decided else None, low=low, high=high,
     )  # fmt: skip
 
 
@@ -69,13 +71,13 @@ class ResultService:
     def _load(
         self, ctx: Context, run_id: str
     ) -> tuple[Run, dict[str, TestCase], list[CaseResult], RunManifest]:
-        run = self._store.run(ctx.org_id, run_id)
-        cases = {c.id: c for c in self._store.run_cases(ctx.org_id, run_id).cases}
-        manifest = self._store.manifest(ctx.org_id, run_id) or RunManifest(
+        run = self._store.run(ctx.workspace_id, run_id)
+        cases = {c.id: c for c in self._store.run_cases(ctx.workspace_id, run_id).cases}
+        manifest = self._store.manifest(ctx.workspace_id, run_id) or RunManifest(
             run_id=run.id, pack_name=run.pack_name, pack_ref=run.id, targets=run.subjects,
             repeats=run.spec.repeats, created_at=run.created_at,
         )  # fmt: skip
-        return run, cases, self._store.results(ctx.org_id, run_id), manifest
+        return run, cases, self._store.results(ctx.workspace_id, run_id), manifest
 
     def _summary(self, ctx: Context, run_id: str) -> tuple[Run, RunSummary]:
         run, cases, results, manifest = self._load(ctx, run_id)
@@ -86,7 +88,7 @@ class ResultService:
         run, summary = self._summary(ctx, run_id)
         return Results(
             run_id=run.id,
-            complete=self._store.job(ctx.org_id, run_id).state is JobState.DONE,
+            complete=self._store.job(ctx.workspace_id, run_id).state is JobState.DONE,
             release_label=run.spec.release_label,
             subjects=[
                 SubjectScore(
@@ -157,9 +159,9 @@ class ResultService:
         if bool(target_id) == bool(model):
             raise Invalid("choose one target or one model")
         points = []
-        for run in reversed(self._store.runs(ctx.org_id)):
+        for run in reversed(self._store.runs(ctx.workspace_id)):
             chosen = run.spec.target_id == target_id if target_id else model in run.spec.models
-            if not chosen or self._store.job(ctx.org_id, run.id).state is not JobState.DONE:
+            if not chosen or self._store.job(ctx.workspace_id, run.id).state is not JobState.DONE:
                 continue
             _, summary = self._summary(ctx, run.id)
             found = summary.for_target(model or run.subjects[0])
@@ -177,7 +179,7 @@ class ResultService:
 
     def export(self, ctx: Context, run_id: str, kind: Literal["html", "json"]) -> Report:
         """Make and keep a report of a run that has stopped."""
-        state = self._store.job(ctx.org_id, run_id).state
+        state = self._store.job(ctx.workspace_id, run_id).state
         if state in (JobState.QUEUED, JobState.RUNNING):
             raise Conflict("wait until the run is done, paused or cancelled")
         run, cases, results, manifest = self._load(ctx, run_id)
@@ -207,11 +209,33 @@ class ResultService:
                     for r in results
                     if r.verdict in bad
                 ],
+                "not_answered": [
+                    {
+                        "case_id": r.case_id,
+                        "subject": r.target,
+                        "repeat": r.repeat,
+                        "error": r.error,
+                    }
+                    for r in results
+                    if r.verdict is Verdict.NOT_ANSWERED
+                ],
+                "optional_missed": [
+                    {
+                        "case_id": r.case_id,
+                        "subject": r.target,
+                        "repeat": r.repeat,
+                        "reason": g.result.reason,
+                    }
+                    for r in results
+                    for g in r.grades
+                    if g.optional and g.result.passed is False
+                ],
                 "method": method,
             }
             content = json.dumps(payload, ensure_ascii=False, indent=2)
         report = Report(
-            id=new_id("rep"), org_id=ctx.org_id, run_id=run_id, format=kind,
+            id=new_id("rep"), workspace_id=ctx.workspace_id, user_id=ctx.user_id,
+            run_id=run_id, format=kind,
             created_at=self._clock.now(),
         )  # fmt: skip
         self._store.save_report(report, content)
@@ -220,11 +244,11 @@ class ResultService:
 
     def reports(self, ctx: Context) -> list[Report]:
         """Newest first."""
-        return self._store.reports(ctx.org_id)
+        return self._store.reports(ctx.workspace_id)
 
     def download(self, ctx: Context, report_id: str) -> tuple[Report, str]:
         """A report and its content."""
-        report, content = self._store.report(ctx.org_id, report_id)
+        report, content = self._store.report(ctx.workspace_id, report_id)
         self._audit.record(ctx, "download report", report=report_id, run=report.run_id)
         return report, content
 
@@ -270,7 +294,10 @@ def _view(case: TestCase, r: CaseResult) -> CaseView:
         reference=str(case.metadata.get("reference") or ""), quotes=quotes,
         answer=r.answer, error=r.error,
         grades=[
-            GradeView(grader=g.grader, outcome=outcome[g.result.passed], reason=g.result.reason)
+            GradeView(
+                grader=g.grader, outcome=outcome[g.result.passed], reason=g.result.reason,
+                optional=g.optional,
+            )
             for g in r.grades
         ],
         transcript=[{"role": m.role.value, "content": m.content} for m in r.transcript]
@@ -293,7 +320,10 @@ def _method(run: Run, manifest: RunManifest, state: JobState) -> list[str]:
         "The system was tested from outside, through its own address, as a user would.",
         "Code checks compare the answer, and the agent's trace if there is one, with the case.",
         judge,
-        "Pass rate = passed / (passed + failed + errors). Skipped answers are left out.",
+        "Pass rate = passed / (passed + failed + errors). Skipped answers are left out, and so "
+        "are cases the system did not answer because it was unavailable (no connection, a "
+        "timeout, or HTTP 408, 429, 502, 503 or 504). Those are listed separately.",
+        "Optional points are reported, but never fail a case.",
         "The margin of error is a 95% Wilson interval: with other cases of the same kind, the "
         "pass rate would usually fall inside it.",
         f"Case set {run.fingerprint}: scores are directly comparable only within one set.",

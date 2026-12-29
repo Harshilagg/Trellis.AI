@@ -18,6 +18,7 @@ from trellis_core.domain.results import CaseResult
 
 OVERALL_SCOPE = "overall"
 CATEGORY_SCOPE_PREFIX = "category:"
+NO_VERDICT = frozenset({Verdict.SKIPPED, Verdict.NOT_ANSWERED})
 
 
 def find_regressions(
@@ -55,7 +56,7 @@ def find_flips(
     passing: list[CaseFlip] = []
     for key, old in sorted(before.items()):
         new = after.get(key)
-        if new is None or new == old or Verdict.SKIPPED in (old, new):
+        if new is None or new == old or NO_VERDICT & {old, new}:
             continue
         flip = CaseFlip(case_id=key[1], target=key[0], before=old.value, after=new.value)
         if old is Verdict.PASSED:
@@ -79,11 +80,14 @@ def compare_runs(
     """Compare two runs target by target; targets missing from the candidate are reported."""
     regressions: list[Regression] = []
     missing: list[str] = []
+    unanswered: list[str] = []
     for before in baseline.targets:
         after = candidate.for_target(before.target)
         if after is None:
             missing.append(before.target)
             continue
+        if after.overall.unanswered and not before.overall.unanswered:
+            unanswered.append(before.target)
         regressions.extend(find_regressions(before, after, max_drop))
     failing, passing = find_flips(baseline_results, candidate_results)
     return ComparisonResult(
@@ -94,6 +98,7 @@ def compare_runs(
         newly_failing=failing,
         newly_passing=passing,
         missing_targets=missing,
+        unanswered_targets=unanswered,
     )
 
 

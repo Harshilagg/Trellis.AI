@@ -35,3 +35,4 @@ class Verdict(StrEnum):
     FAILED = "failed"
     SKIPPED = "skipped"
     ERROR = "error"
+    NOT_ANSWERED = "not_answered"  # the target was unavailable: says nothing about its quality

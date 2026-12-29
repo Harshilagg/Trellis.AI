@@ -92,8 +92,8 @@ async def test_target_errors_are_recorded_not_raised(tmp_path: Path, pack_path: 
         outcome = await c.run_evaluation().execute(
             RunRequest(pack_ref=str(pack_path), target_names=("down",), run_id="r5")
         )
-    assert all(r.verdict is Verdict.ERROR for r in outcome.results)
-    assert outcome.summary.targets[0].overall.pass_rate == 0.0
+    assert all(r.verdict is Verdict.NOT_ANSWERED for r in outcome.results)
+    assert outcome.summary.targets[0].overall.pass_rate is None  # an outage is not a score
 
 
 async def test_daily_cap_stops_the_run_cleanly_and_resume_finishes(

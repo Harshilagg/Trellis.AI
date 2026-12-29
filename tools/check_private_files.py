@@ -16,6 +16,9 @@ PUBLIC_CASES = re.compile(
     r"|packs/imported/[a-z0-9_]+\.jsonl|tests/fixtures/.*)$"
 )
 PRIVATE_PATHS = re.compile(r"^(data/|runs/|\.env($|\.))|\.(jsonl|pdf|xlsx)$|(^|/)review\.csv$")
+# The one settings file in the repo: names only, so nobody's key can be in it.
+EXAMPLE = ".env.example"
+FILLED_IN = re.compile(rb"^(?!\s*#)[^=\n]*=[ \t]*\S", re.MULTILINE)
 SECRETS = re.compile(
     rb"-----BEGIN (RSA |EC )?PRIVATE KEY-----\\?n?[A-Za-z0-9+/]{20}|gsk_[A-Za-z0-9]{40,}"
     rb"|sk-or-v1-[a-f0-9]{40,}|AIza[A-Za-z0-9_-]{35}|hf_[A-Za-z0-9]{30,}"
@@ -24,9 +27,12 @@ SECRETS = re.compile(
 
 def problem(path: str) -> str | None:
     """Why this file must not be committed, or None."""
-    if PRIVATE_PATHS.search(path) and not PUBLIC_CASES.match(path):
-        return "private data (cases, sources, reviews or runs stay out of the repo)"
     file = Path(path)
+    if path == EXAMPLE:
+        if file.is_file() and FILLED_IN.search(file.read_bytes()):
+            return "has a value filled in; it may hold only empty names"
+    elif PRIVATE_PATHS.search(path) and not PUBLIC_CASES.match(path):
+        return "private data (cases, sources, reviews or runs stay out of the repo)"
     if file.is_file() and SECRETS.search(file.read_bytes()):
         return "contains something shaped like a private key or API key"
     return None

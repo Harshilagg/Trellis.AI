@@ -1,9 +1,9 @@
 """Dependency rules (see docs/architecture.md).
 
 Packages:  trellis_cli -> products -> trellis_core. Products never import each other.
-           trellis_worker runs trellis_app's jobs; trellis_api puts an API over trellis_app and
-           reads Trellis cases from trellis_data. So client data and Trellis data never meet in
-           a product: trellis_app and trellis_data can't import each other.
+           trellis_worker runs trellis_app's jobs; trellis_api puts an API over trellis_app.
+           Neither can import trellis_data, so the private test pool can't reach a user, and
+           user data and Trellis data never meet.
 Purity:    in core, `domain`, `ports` and `stats` do no I/O; in products, I/O lives only in
            `adapters/`, `storage/`, `config/`, `cli.py` / `cli/` and `container.py`.
 """
@@ -19,7 +19,7 @@ CLI = "trellis_cli"
 PACKAGES = sorted(p.name for p in SRC.iterdir() if (p / "__init__.py").is_file())
 OUTER = {  # packages that join products, and what each may import besides itself and core
     CLI: set(PACKAGES),
-    "trellis_api": {"trellis_app", "trellis_data"},
+    "trellis_api": {"trellis_app"},
     "trellis_worker": {"trellis_app"},
 }
 PRODUCTS = [p for p in PACKAGES if p != CORE and p not in OUTER]

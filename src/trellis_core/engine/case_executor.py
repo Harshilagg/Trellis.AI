@@ -74,7 +74,9 @@ class CaseExecutor:
             said = await talk(target, build_request(case, system_prompt), case.follow_ups)
         except TargetError as exc:
             latency = (self._clock.monotonic() - start) * 1000
-            return CaseResult(**base, error=str(exc), latency_ms=latency)
+            return CaseResult(
+                **base, error=str(exc), unavailable=exc.unavailable, latency_ms=latency
+            )
         latency = (self._clock.monotonic() - start) * 1000
         answer = said.answers[-1]
         usage = said.usage or self._estimate_usage(case, said)

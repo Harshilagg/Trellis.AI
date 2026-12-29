@@ -1,0 +1,45 @@
+# docker compose up --build   →   http://127.0.0.1:3000   (docs/getting-started.md)
+name: trellis
+
+x-trellis: &trellis
+  build:
+    context: .
+    dockerfile: docker/Dockerfile
+    target: python
+  image: trellis-app
+  # shares the web container's network: the API listens on localhost and is never published
+  network_mode: service:web
+  environment:
+    TRELLIS_SECRET_KEY: ${TRELLIS_SECRET_KEY:?set it in .env, see docs/getting-started.md}
+    TRELLIS_ACCESS_PASSWORD: &password ${TRELLIS_ACCESS_PASSWORD:?set it in .env, see docs/getting-started.md}
+    GROQ_API_KEY: ${GROQ_API_KEY:-} # optional, for the AI grader
+  volumes:
+    - data:/data
+  restart: unless-stopped
+
+services:
+  web:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      target: web
+    image: trellis-web
+    environment:
+      TRELLIS_API_URL: http://127.0.0.1:8600
+      TRELLIS_ACCESS_PASSWORD: *password
+    ports:
+      - 127.0.0.1:3000:3000
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    restart: unless-stopped
+
+  api:
+    <<: *trellis
+    command: trellis app serve
+
+  worker:
+    <<: *trellis
+    command: trellis app worker
+
+volumes:
+  data:

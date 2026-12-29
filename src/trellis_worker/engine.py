@@ -74,7 +74,7 @@ class JobRunner:
 
     async def run(self, job: Job, progress: ProgressListener) -> Ending:
         """Work until the job is done, or has to wait."""
-        run = self._store.run(job.org_id, job.run_id)
+        run = self._store.run(job.workspace_id, job.run_id)
         spec = run.spec
         if refused := self._refused(run):
             why = f"your data may no longer be sent to {', '.join(refused)}"
@@ -95,7 +95,7 @@ class JobRunner:
                     concurrency=CONCURRENCY,
                     judge_identity=identity.identity if identity else None,
                 )
-                started = self._store.manifest(run.org_id, run.id) is not None
+                started = self._store.manifest(run.workspace_id, run.id) is not None
                 outcome = await use_case.execute(
                     RunRequest(
                         pack_ref=run.id,
@@ -111,7 +111,8 @@ class JobRunner:
         except DailyCapReached as exc:
             return self._paused(self._when(exc, chosen), str(exc))
         except TargetDown as exc:
-            return Ending(JobState.FAILED, clean_text(str(exc)))
+            state = JobState.TARGET_UNAVAILABLE if exc.unavailable else JobState.FAILED
+            return Ending(state, clean_text(str(exc)))
         except RunAbort as exc:  # billing message or a model that isn't approved: never retry
             return Ending(JobState.FAILED, str(exc))
         finally:
@@ -124,7 +125,7 @@ class JobRunner:
         names = [*run.spec.models, *([run.judge] if run.judge else [])]
         used = sorted({models.get(name).provider for name in names})
         fit = {n for n in used if models.providers[n].no_training_terms is not None}
-        allowed = self._store.allowed_providers(run.org_id) & fit
+        allowed = self._store.allowed_providers(run.workspace_id) & fit
         return run.model_copy(update={"providers": used}).refused_providers(allowed)
 
     @asynccontextmanager
@@ -147,10 +148,13 @@ class JobRunner:
         target = None
         key = None
         if run.spec.target_id:
-            target = self._store.target(run.org_id, run.spec.target_id)
-            key = self._secrets.get(run.org_id, target.id)
+            target = self._store.target(run.workspace_id, run.spec.target_id)
+            key = self._secrets.get(run.workspace_id, target.id)
         results = RunStore(
-            self._store, run.org_id, target.store_traces if target else True, [key] if key else []
+            self._store,
+            run.workspace_id,
+            target.store_traces if target else True,
+            [key] if key else [],
         )
         async with EngineContainer(
             config, env=self._env, no_judge=judge is None, clock=self._clock, transport=guard
@@ -190,10 +194,17 @@ class JobRunner:
                 return self._paused(free, f"{len(waiting)} answers wait for the judge's limit")
         errors = [r for r in outcome.results if r.error is not None]
         if errors and len(errors) == len(outcome.results):
-            return Ending(JobState.FAILED, f"every request failed: {_first(errors)}")
+            down = all(r.unavailable for r in errors)
+            state = JobState.TARGET_UNAVAILABLE if down else JobState.FAILED
+            return Ending(state, f"every request failed: {_first(errors)}")
         notes = []
-        if errors:
-            notes.append(f"{len(errors)} requests failed, for example: {_first(errors)}")
+        if missing := [r for r in errors if r.unavailable]:
+            notes.append(
+                f"{len(missing)} cases not answered, because the system was unavailable, "
+                f"for example: {_first(missing)}"
+            )
+        if wrong := [r for r in errors if not r.unavailable]:
+            notes.append(f"{len(wrong)} requests failed, for example: {_first(wrong)}")
         if waiting:
             notes.append(f"{len(waiting)} answers could not be judged")
         return Ending(JobState.DONE, "; ".join(notes))

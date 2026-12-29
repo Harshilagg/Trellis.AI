@@ -1,0 +1,14 @@
+/* Instrument Sans (SIL Open Font License, public/fonts/OFL.txt). */
+@font-face {
+  font-family: 'Instrument Sans';
+  src: url('/fonts/instrument-sans-latin.woff2') format('woff2');
+  font-weight: 400 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Instrument Sans';
+  src: url('/fonts/instrument-sans-latin-ext.woff2') format('woff2');
+  font-weight: 400 700;
+  font-display: swap;
+  unicode-range: U+100-2BA, U+1E00-1EFF, U+20A0-20AB, U+20AD-20C4, U+2113;
+}

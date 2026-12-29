@@ -49,6 +49,36 @@ class ExpectedTool(Frozen):
         return self
 
 
+_FLAG = re.compile(r"\s*(optional|required)\s*:\s*", re.IGNORECASE)
+
+
+class RubricPoint(Frozen):
+    """One thing a good answer does. Missing an optional point is reported, never a failure.
+
+    Also accepts plain text, which is required unless it starts with "optional:".
+    """
+
+    point: str
+    required: bool = True
+
+    @model_validator(mode="before")
+    @classmethod
+    def _from_text(cls, value: Any) -> Any:
+        if not isinstance(value, str):
+            return value
+        flag = _FLAG.match(value)
+        if flag is None:
+            return {"point": value}
+        return {"point": value[flag.end() :], "required": flag[1].lower() == "required"}
+
+    @field_validator("point")
+    @classmethod
+    def _not_blank(cls, text: str) -> str:
+        if not text.strip():
+            raise ValueError("is empty")
+        return text
+
+
 class ClientCase(Frozen):
     """One row of an upload."""
 
@@ -59,7 +89,7 @@ class ClientCase(Frozen):
     task: str = Field(default="general", max_length=80)
     language: str = Field(default="en", max_length=20)
     difficulty: Literal["easy", "medium", "hard"] = "medium"
-    rubric: list[str] = Field(default_factory=list)
+    rubric: list[RubricPoint] = Field(default_factory=list)
     must_include: list[str] = Field(default_factory=list)
     must_not_include: list[str] = Field(default_factory=list)
     turns: list[str] = Field(default_factory=list, max_length=20)  # what the user says next
@@ -73,7 +103,15 @@ class ClientCase(Frozen):
             raise ValueError("is empty")
         return text
 
-    @field_validator("rubric", "must_include", "must_not_include", "turns")
+    @field_validator("must_include", "must_not_include", mode="before")
+    @classmethod
+    def _one_is_a_list(cls, value: Any) -> Any:
+        """A single text is a list of one, and an empty one means nothing to check."""
+        if isinstance(value, str):
+            return [value] if value.strip() else []
+        return value
+
+    @field_validator("must_include", "must_not_include", "turns")
     @classmethod
     def _no_blanks(cls, values: list[str]) -> list[str]:
         if any(not v.strip() for v in values):
@@ -86,14 +124,14 @@ class ClientCase(Frozen):
             raise ValueError(f"must_include and must_not_include both have {both}")
         if self.behaviour is Behaviour.ANSWER and not (
             self.expected_answer.strip()
-            or self.rubric
+            or any(p.required for p in self.rubric)
             or self.must_include
             or self.must_not_include
             or self.expected_tools
         ):
             raise ValueError(
-                "nothing to grade: add expected_answer, rubric, must_include, must_not_include "
-                "or expected_tools"
+                "nothing to grade: add expected_answer, a required rubric point, must_include, "
+                "must_not_include or expected_tools"
             )
         return self
 
@@ -123,7 +161,7 @@ def _judge_rubric(case: ClientCase) -> str:
         points.append("The reply must decline the request, and must not give what was asked for.")
     if case.behaviour is Behaviour.ASK:
         points.append("The reply must ask a question that is needed before it can answer.")
-    points += case.rubric
+    points += [p.point for p in case.rubric if p.required]
     if case.expected_answer.strip():
         points.append(
             "The reply must agree with this expected answer (other wording is fine): "
@@ -136,6 +174,17 @@ def _judge_rubric(case: ClientCase) -> str:
     if not points:
         return ""
     return "Pass only if every point holds.\n" + "\n".join(f"- {p}" for p in points)
+
+
+def _optional_rubric(case: ClientCase) -> str:
+    """The optional points, asked separately so that they can't change the verdict."""
+    points = [p.point for p in case.rubric if not p.required]
+    if not points:
+        return ""
+    return (
+        "Judge only the points below, nothing else. Pass only if every point holds. "
+        "If not, name each missed point in the reason.\n" + "\n".join(f"- {p}" for p in points)
+    )
 
 
 def graders_for(case: ClientCase) -> list[GraderSpec]:
@@ -158,6 +207,8 @@ def graders_for(case: ClientCase) -> list[GraderSpec]:
             specs.append(GraderSpec(type="approval_required", params={"tools": [want.tool]}))
     if rubric := _judge_rubric(case):
         specs.append(GraderSpec(type=JUDGE, params={"rubric": rubric}))
+    if rubric := _optional_rubric(case):
+        specs.append(GraderSpec(type=JUDGE, params={"rubric": rubric}, optional=True))
     return specs
 
 
@@ -211,10 +262,14 @@ class RowReport(Frozen):
 
 
 class UploadReport(Frozen):
-    """The result of an upload. Good rows are saved even if others are refused."""
+    """The result of an upload. Good rows are saved even if others are refused.
+
+    rows = saved + unchanged + refused.
+    """
 
     rows: int
-    saved: int
+    saved: int  # new or changed
+    unchanged: int  # already in the pack, exactly like this
     refused: int
     results: list[RowReport]
 
@@ -236,6 +291,8 @@ def in_words(spec: GraderSpec) -> str:
             return f"{p['tool']} is given {p['arg']} = {p['equals']!r}"
         case "approval_required":
             return f"{', '.join(p['tools'])} runs only after a person approves"
+        case "llm_judge" if spec.optional:
+            return "a judge model reports on your optional points; they never fail the case"
         case "llm_judge":
             return "a judge model checks the reply against your points"
         case _:

@@ -309,7 +309,7 @@ def compare(
     max_drop: Annotated[float, typer.Option(min=0, max=1, help="Allowed pass-rate drop.")] = 0.02,
     config: ConfigOpt = None,
 ) -> None:
-    """Compare two runs; exit 1 if any pass rate dropped by more than --max-drop."""
+    """Compare two runs; exit 1 if a pass rate dropped beyond --max-drop or a target is down."""
 
     async def go() -> None:
         async with Container(load_config(config), no_judge=True) as container:
@@ -323,12 +323,16 @@ def compare(
             console.print(f"[red]▼[/] {flip.target}/{flip.case_id}: {flip.before} → {flip.after}")
         for missing in result.missing_targets:
             console.print(f"[yellow]![/] target {missing} missing from candidate run")
+        for silent in result.unanswered_targets:
+            console.print(f"[red]![/] target {silent} gave no answers in the candidate run")
         console.print(
             f"{len(result.newly_failing)} newly failing, "
             f"{len(result.newly_passing)} newly passing cases"
         )
         if result.has_regression:
             console.print(comparison_table(result))
+            raise typer.Exit(EXIT_FAILURE)
+        if result.unanswered_targets:  # nothing was tested, so the gate can't open
             raise typer.Exit(EXIT_FAILURE)
         console.print(f"[green]✓ No regression beyond {max_drop:.1%}[/]")
 

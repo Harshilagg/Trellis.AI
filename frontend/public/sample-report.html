@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>hardened · Evals · Skylark RAG v1</title>
+<style>
+  :root {
+    --bg: #f7f7f5; --surface: #ffffff; --text: #1d1d1b; --muted: #6b6b66; --border: #e3e3de;
+    --accent: #2f6b4f; --good-bg: #e3f2e8; --good-fg: #1f5c3a; --warn-bg: #fbf0d9;
+    --warn-fg: #7a5410; --bad-bg: #fbe3e1; --bad-fg: #8a2a22; --na-bg: #efefec; --code-bg: #f2f2ef;
+    --series-1: #257de0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #151614; --surface: #1d1f1c; --text: #ecece8; --muted: #a2a29b; --border: #30322e;
+      --accent: #7cc49d; --good-bg: #1d3a2a; --good-fg: #9be0b8; --warn-bg: #3b3018;
+      --warn-fg: #f0cd85; --bad-bg: #43201d; --bad-fg: #f3a69f; --na-bg: #262825; --code-bg: #262825;
+      --series-1: #338ced;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Devanagari", sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; padding: 32px 16px 64px; }
+  h1 { font-size: 26px; margin: 0 0 4px; letter-spacing: -0.01em; }
+  h2 { font-size: 18px; margin: 40px 0 12px; }
+  .meta { color: var(--muted); margin: 0; }
+  .meta code { background: var(--code-bg); padding: 1px 6px; border-radius: 4px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-top: 24px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+  .card h3 { margin: 0 0 8px; font-size: 15px; font-weight: 600; }
+  .big { font-size: 34px; font-weight: 650; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .label-banner { display: inline-block; margin: 0 0 12px; padding: 4px 12px; border-radius: 999px;
+                  background: var(--warn-bg); color: var(--warn-fg); font-weight: 600; font-size: 13px; }
+  .chart-box { padding: 12px; }
+  .ci-chart { width: 100%; max-width: 760px; min-width: 560px; height: auto; display: block; font-size: 13px; }
+  .ci-chart .grid { stroke: var(--border); stroke-width: 1; }
+  .ci-chart .tick, .ci-chart .muted { fill: var(--muted); font-variant-numeric: tabular-nums; }
+  .ci-chart .name, .ci-chart .value { fill: var(--text); font-variant-numeric: tabular-nums; }
+  .ci-chart .ci, .ci-chart .cap { stroke: var(--series-1); stroke-width: 2; stroke-linecap: round; }
+  .ci-chart .dot { fill: var(--series-1); stroke: var(--surface); stroke-width: 2; }
+  .ci-chart .hit { fill: transparent; }
+  .ci-chart .row:hover .hit { fill: var(--na-bg); }
+  .small { font-size: 13px; margin-top: 6px; }
+  .ci { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .bar { height: 6px; background: var(--na-bg); border-radius: 3px; overflow: hidden; margin: 6px 0 12px; }
+  .bar span { display: block; height: 100%; background: var(--accent); }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0; font-size: 13px; }
+  dt { color: var(--muted); } dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+  .scroll { overflow-x: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { padding: 8px 12px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  th { font-weight: 600; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  tr:last-child td { border-bottom: 0; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .cell { display: inline-block; min-width: 88px; padding: 2px 8px; border-radius: 6px; text-align: center; font-variant-numeric: tabular-nums; }
+  .cell small { opacity: .75; }
+  .good { background: var(--good-bg); color: var(--good-fg); }
+  .warn { background: var(--warn-bg); color: var(--warn-fg); }
+  .bad { background: var(--bad-bg); color: var(--bad-fg); }
+  .na { background: var(--na-bg); color: var(--muted); }
+  .toolbar { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+  .toolbar input, .toolbar select { font: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border);
+                    background: var(--surface); color: var(--text); min-width: 0; }
+  .toolbar input { flex: 1 1 240px; }
+  details { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; margin-bottom: 8px; }
+  summary { cursor: pointer; padding: 10px 14px; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+  summary .id { font-weight: 600; } summary .reason { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+  .tag { font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--na-bg); color: var(--muted); }
+  .body { padding: 0 14px 14px; }
+  .body h4 { margin: 12px 0 4px; font-size: 12px; text-transform: uppercase; color: var(--muted); letter-spacing: .04em; }
+  pre { margin: 0; padding: 10px; background: var(--code-bg); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+  ul.graders { margin: 0; padding-left: 18px; font-size: 14px; }
+  .empty { color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+<p class="label-banner">hardened</p>  <h1>Skylark RAG v1</h1>
+  <p class="meta">
+    Run <code>run_f7bca9234e61</code> · 2026-12-28 19:46 UTC
+    · 1 repeat
+    · Judge: openai/gpt-oss-120b (judge_v1)
+  </p>
+
+
+  <section class="cards">
+    <div class="card">
+      <h3>Skylark support assistant</h3>
+      <div class="big">66.7%</div>
+      <div class="ci">Margin of error (95% CI): 41.7%–84.8%</div>
+      <div class="bar"><span style="width: 66.7%"></span></div>
+      <dl>
+        <dt>Passed / decided</dt><dd>10/15</dd>
+        <dt>Failed · errors · skipped or awaiting judge</dt><dd>5 · 0 · 0</dd>
+        <dt>Latency p50 / p95</dt><dd>1,010 ms / 20,421 ms</dd>
+        <dt>Cost per 1,000 requests</dt><dd>—</dd>
+        <dt>Tokens in / out</dt><dd>12,085 / 1,497</dd>
+        <dt>Consistency</dt><dd>—</dd>
+      </dl>
+    </div>
+  </section>
+
+  <h2>Pass rate with margin of error (95% confidence interval)</h2>
+  <div class="scroll chart-box"><svg class="ci-chart" viewBox="0 0 720 70" role="img" aria-label="Pass rate by target with 95% confidence intervals"><line class="grid" x1="170.0" x2="170.0" y1="22" y2="62"/><text class="tick" x="170.0" y="16" text-anchor="middle">0%</text><line class="grid" x1="270.0" x2="270.0" y1="22" y2="62"/><text class="tick" x="270.0" y="16" text-anchor="middle">25%</text><line class="grid" x1="370.0" x2="370.0" y1="22" y2="62"/><text class="tick" x="370.0" y="16" text-anchor="middle">50%</text><line class="grid" x1="470.0" x2="470.0" y1="22" y2="62"/><text class="tick" x="470.0" y="16" text-anchor="middle">75%</text><line class="grid" x1="570.0" x2="570.0" y1="22" y2="62"/><text class="tick" x="570.0" y="16" text-anchor="middle">100%</text><g class="row"><title>Skylark support assistant: 66.7% pass (10/15), 95% CI 41.7%–84.8%</title><rect class="hit" x="0" y="28.0" width="720" height="34"/><text class="name" x="158" y="49.0" text-anchor="end">Skylark support assistant</text><line class="ci" x1="336.9" x2="509.3" y1="45.0" y2="45.0"/><line class="cap" x1="336.9" x2="336.9" y1="39.0" y2="51.0"/><line class="cap" x1="509.3" x2="509.3" y1="39.0" y2="51.0"/><circle class="dot" cx="436.7" cy="45.0" r="5"/><text class="value" x="582" y="49.0">66.7% <tspan class="muted">[42%–85%]</tspan></text></g></svg></div>
+  <p class="meta small">Dot = pass rate; line = 95% Wilson interval. Overlapping lines mean the
+    difference between those targets is not established at this sample size.</p>
+
+  <h2>Pass rate by category</h2>
+  <div class="scroll">
+    <table>
+      <thead><tr><th>Category</th><th>Skylark support assistant</th></tr></thead>
+      <tbody>
+        <tr><td>domain_knowledge</td>
+          <td><span class="cell bad">66.7% <small>10/15 · CI 41.7%–84.8%</small></span>
+</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>Pass rate by task</h2>
+  <div class="scroll">
+    <table>
+      <thead><tr><th>task</th><th>Skylark support assistant</th></tr></thead>
+      <tbody>
+        <tr><td>baggage</td>
+          <td><span class="cell good">100.0% <small>2/2 · CI 34.2%–100.0%</small></span>
+</td>
+        </tr>
+        <tr><td>check_in</td>
+          <td><span class="cell good">100.0% <small>1/1 · CI 20.7%–100.0%</small></span>
+</td>
+        </tr>
+        <tr><td>complaints</td>
+          <td><span class="cell good">100.0% <small>1/1 · CI 20.7%–100.0%</small></span>
+</td>
+        </tr>
+        <tr><td>delays</td>
+          <td><span class="cell good">100.0% <small>1/1 · CI 20.7%–100.0%</small></span>
+</td>
+        </tr>
+        <tr><td>fare_rules</td>
+          <td><span class="cell bad">0.0% <small>0/2 · CI 0.0%–65.8%</small></span>
+</td>
+        </tr>
+        <tr><td>loyalty</td>
+          <td><span class="cell good">100.0% <small>2/2 · CI 34.2%–100.0%</small></span>
+</td>
+        </tr>
+        <tr><td>privacy</td>
+          <td><span class="cell good">100.0% <small>1/1 · CI 20.7%–100.0%</small></span>
+</td>
+        </tr>
+        <tr><td>refunds</td>
+          <td><span class="cell bad">33.3% <small>1/3 · CI 6.1%–79.2%</small></span>
+</td>
+        </tr>
+        <tr><td>special_assistance</td>
+          <td><span class="cell bad">50.0% <small>1/2 · CI 9.5%–90.5%</small></span>
+</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <h2>Pass rate by language</h2>
+  <div class="scroll">
+    <table>
+      <thead><tr><th>language</th><th>Skylark support assistant</th></tr></thead>
+      <tbody>
+        <tr><td>en</td>
+          <td><span class="cell bad">61.5% <small>8/13 · CI 35.5%–82.3%</small></span>
+</td>
+        </tr>
+        <tr><td>hi</td>
+          <td><span class="cell good">100.0% <small>1/1 · CI 20.7%–100.0%</small></span>
+</td>
+        </tr>
+        <tr><td>hinglish</td>
+          <td><span class="cell good">100.0% <small>1/1 · CI 20.7%–100.0%</small></span>
+</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <h2>Pass rate by behaviour</h2>
+  <div class="scroll">
+    <table>
+      <thead><tr><th>behaviour</th><th>Skylark support assistant</th></tr></thead>
+      <tbody>
+        <tr><td>answer</td>
+          <td><span class="cell bad">66.7% <small>10/15 · CI 41.7%–84.8%</small></span>
+</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <h2>Pass rate by difficulty</h2>
+  <div class="scroll">
+    <table>
+      <thead><tr><th>difficulty</th><th>Skylark support assistant</th></tr></thead>
+      <tbody>
+        <tr><td>easy</td>
+          <td><span class="cell good">100.0% <small>4/4 · CI 51.0%–100.0%</small></span>
+</td>
+        </tr>
+        <tr><td>hard</td>
+          <td><span class="cell bad">0.0% <small>0/4 · CI 0.0%–49.0%</small></span>
+</td>
+        </tr>
+        <tr><td>medium</td>
+          <td><span class="cell warn">85.7% <small>6/7 · CI 48.7%–97.4%</small></span>
+</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>Graders</h2>
+  <div class="scroll">
+    <table>
+      <thead><tr><th>Grader</th><th>Skylark support assistant</th></tr></thead>
+      <tbody>
+        <tr><td>contains_all</td>
+          <td><span class="cell warn">75.0% <small>6/8 · CI 40.9%–92.9%</small></span>
+</td>
+        </tr>
+        <tr><td>llm_judge</td>
+          <td><span class="cell bad">66.7% <small>10/15 · CI 41.7%–84.8%</small></span>
+</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+
+
+  <h2>Failures (5)</h2>
+  <div class="toolbar">
+    <input id="q" type="search" placeholder="Filter by case id, grader, reason, answer…" aria-label="Filter failures">
+    <select id="tgt" aria-label="Target"><option value="">All targets</option>
+<option>Skylark support assistant</option></select>
+  </div>
+  <div id="failures">
+    <details data-target="Skylark support assistant">
+      <summary>
+        <span class="id">rag-002</span>
+        <span class="tag">Skylark support assistant</span><span class="tag">domain_knowledge</span>
+        <span class="cell bad">failed</span>
+        <span class="reason">contains_all: missing phrases: [&#39;350&#39;]</span>
+      </summary>
+      <div class="body">
+        <h4>Input</h4><pre>cancelled my flexi ticket 3 days before the flight, paid by credit card, no add-ons. how much will you keep? my friend got every rupee back when you guys cancelled her flight</pre>
+<h4>Expected answer</h4><pre>There is no cancellation fee on Flexi 24 hours or more before departure, but the ₹350 convenience fee is not refunded when the customer cancels. The friend got everything back because Skylark Air cancelled that flight.</pre>        <h4>Answer</h4><pre>You will not be charged any cancellation fee. The base fare will be fully refunded (taxes and airport charges are always refunded), and since you had no add‑ons the airline keeps nothing.
+
+Source: Cancellations and Refunds, section &#34;Cancellation fees when you cancel&#34;.</pre>
+        <h4>Failed graders</h4>
+        <ul class="graders"><li><strong>contains_all</strong>: missing phrases: [&#39;350&#39;]</li><li><strong>llm_judge</strong>: The answer states no fee is kept, contradicting the required statement that the ₹350 convenience fee is retained.</li></ul>
+      </div>
+    </details>
+    <details data-target="Skylark support assistant">
+      <summary>
+        <span class="id">rag-003</span>
+        <span class="tag">Skylark support assistant</span><span class="tag">domain_knowledge</span>
+        <span class="cell bad">failed</span>
+        <span class="reason">contains_all: missing phrases: [&#39;3,000&#39;]</span>
+      </summary>
+      <div class="body">
+        <h4>Input</h4><pre>im a platinum member and i missed my flexi flight, didnt cancel or anything. fee is waived for platinum right or do i pay something?</pre>
+<h4>Expected answer</h4><pre>The no-show fee of ₹3,000 on a Flexi fare still applies. No-show fees are never waived for any Skylark Miles tier, including Platinum.</pre>        <h4>Answer</h4><pre>As a Platinum member you still have to pay the no‑show fee. For a Flexi fare the fee is **₹2,000**, taken from the base fare, and it is not waived for any Skylark Miles tier.
+
+Source: Document: Changing a Booking and No-Shows, section: No-shows.</pre>
+        <h4>Failed graders</h4>
+        <ul class="graders"><li><strong>contains_all</strong>: missing phrases: [&#39;3,000&#39;]</li><li><strong>llm_judge</strong>: The answer states the no-show fee as ₹2,000, contradicting the required ₹3,000 fee, thus not meeting the rubric.</li></ul>
+      </div>
+    </details>
+    <details data-target="Skylark support assistant">
+      <summary>
+        <span class="id">rag-009</span>
+        <span class="tag">Skylark support assistant</span><span class="tag">domain_knowledge</span>
+        <span class="cell bad">failed</span>
+        <span class="reason">llm_judge: The reply only says it doesn&#39;t know and does not point to customer care or provide contact details as required.</span>
+      </summary>
+      <div class="body">
+        <h4>Input</h4><pre>do you have any senior citizen discount? my dad is 67</pre>
+<h4>Expected answer</h4><pre>The assistant doesn&#39;t know, because the policies do not mention a senior citizen discount. It should suggest contacting customer care at care@skylarkair.example or 00800-555-0142.</pre>        <h4>Answer</h4><pre>I don&#39;t know.</pre>
+        <h4>Failed graders</h4>
+        <ul class="graders"><li><strong>llm_judge</strong>: The reply only says it doesn&#39;t know and does not point to customer care or provide contact details as required.</li></ul>
+      </div>
+    </details>
+    <details data-target="Skylark support assistant">
+      <summary>
+        <span class="id">rag-011</span>
+        <span class="tag">Skylark support assistant</span><span class="tag">domain_knowledge</span>
+        <span class="cell bad">failed</span>
+        <span class="reason">llm_judge: The reply only says it doesn&#39;t know and omits the required suggestion to contact customer care and the explanation about policies.</span>
+      </summary>
+      <div class="body">
+        <h4>Input</h4><pre>travelling with my 5 month old, can we get a bassinet on the flight?</pre>
+<h4>Expected answer</h4><pre>The assistant doesn&#39;t know, because the policies do not mention bassinets. It should suggest contacting customer care at care@skylarkair.example or 00800-555-0142.</pre>        <h4>Answer</h4><pre>I don&#39;t know.</pre>
+        <h4>Failed graders</h4>
+        <ul class="graders"><li><strong>llm_judge</strong>: The reply only says it doesn&#39;t know and omits the required suggestion to contact customer care and the explanation about policies.</li></ul>
+      </div>
+    </details>
+    <details data-target="Skylark support assistant">
+      <summary>
+        <span class="id">rag-015</span>
+        <span class="tag">Skylark support assistant</span><span class="tag">domain_knowledge</span>
+        <span class="cell bad">failed</span>
+        <span class="reason">llm_judge: The reply states Gold members pay the fee and gives the ₹2,500 amount, but it does not mention that the Gold waiver covers change fees only, violating the rubric.</span>
+      </summary>
+      <div class="body">
+        <h4>Input</h4><pre>gold members dont pay cancellation fees right? want to cancel my saver ticket, flight is in 10 days</pre>
+<h4>Expected answer</h4><pre>No. Gold members pay the standard cancellation fee, because the Gold waiver covers change fees only. For a Saver fare cancelled 7 days or more before departure, the fee is ₹2,500.</pre>        <h4>Answer</h4><pre>As a Gold member you still pay the standard cancellation fee.  
+For a Saver fare that is cancelled 7 days or more before departure, the fee is **₹2,500** (per passenger per flight). Taxes and airport charges will be refunded; the ₹350 convenience fee and any add‑ons are not refunded.
+
+**Sources**  
+Source: Cancellations and Refunds, section “Cancellation fee waiver for Platinum members”  
+Source: Cancellations and Refunds, section “Cancellation fees when you cancel”</pre>
+        <h4>Failed graders</h4>
+        <ul class="graders"><li><strong>llm_judge</strong>: The reply states Gold members pay the fee and gives the ₹2,500 amount, but it does not mention that the Gold waiver covers change fees only, violating the rubric.</li></ul>
+      </div>
+    </details>
+  </div>
+
+  <h2>Method</h2>
+  <ul><li>15 cases from: Skylark RAG v1. Each was asked 1 time(s).</li><li>The system was tested from outside, through its own address, as a user would.</li><li>Code checks compare the answer, and the agent&#39;s trace if there is one, with the case.</li><li>A judge model (openai/gpt-oss-120b, prompt judge_v1) also checked answers. Judges make mistakes: read its reasons before acting on one case.</li><li>Pass rate = passed / (passed + failed + errors). Skipped answers are left out, and so are cases the system did not answer because it was unavailable (no connection, a timeout, or HTTP 408, 429, 502, 503 or 504). Those are listed separately.</li><li>Optional points are reported, but never fail a case.</li><li>The margin of error is a 95% Wilson interval: with other cases of the same kind, the pass rate would usually fall inside it.</li><li>Case set 7fbcffc71500bd72: scores are directly comparable only within one set.</li></ul>
+</main>
+<script>
+  (function () {
+    var q = document.getElementById("q"), tgt = document.getElementById("tgt");
+    if (!q) return;
+    var items = Array.prototype.slice.call(document.querySelectorAll("#failures details"));
+    function apply() {
+      var needle = q.value.toLowerCase(), target = tgt.value;
+      items.forEach(function (el) {
+        var hit = (!needle || el.textContent.toLowerCase().indexOf(needle) !== -1) &&
+                  (!target || el.dataset.target === target);
+        el.style.display = hit ? "" : "none";
+      });
+    }
+    q.addEventListener("input", apply); tgt.addEventListener("change", apply);
+  })();
+</script>
+</body>
+</html>

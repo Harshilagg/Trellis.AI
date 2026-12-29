@@ -51,3 +51,12 @@ def test_summarize_target_cost_and_categories() -> None:
     assert abs(summary.cost_per_1k_requests_usd - 3.0) < 1e-9
     assert summary.by_category["pii_leakage"].pass_rate == 1.0
     assert summary.by_grader["g"].failed == 1
+
+
+def test_an_unavailable_target_is_in_no_rate_or_range() -> None:
+    down = make_result("b", error="HTTP 503").model_copy(update={"unavailable": True})
+    stats = tally([make_result("a"), down])
+    assert (stats.errors, stats.not_answered, stats.pass_rate) == (0, 1, 1.0)
+    alone = tally([down, down])
+    assert alone.unanswered and alone.pass_rate is None and alone.ci95 is None
+    assert consistency([make_result("a"), down.model_copy(update={"case_id": "a"})]) is None

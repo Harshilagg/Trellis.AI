@@ -1,0 +1,278 @@
+/* Shared pieces, used by the website and the dashboard. */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  min-width: 0;
+}
+[hidden] {
+  display: none !important;
+}
+html {
+  background: var(--bar);
+  scroll-padding-top: 90px;
+}
+body {
+  margin: 0;
+  color: var(--text);
+  font: 400 16px/1.5 var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+h1, h2, h3, h4, p, ul, ol, dl, dd, figure, fieldset, blockquote {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+ul, ol {
+  list-style: none;
+}
+h1, h2, h3 {
+  font-weight: 500;
+  text-wrap: balance;
+}
+a {
+  color: inherit;
+}
+button, input, select, textarea {
+  font: inherit;
+  color: inherit;
+}
+code, pre {
+  font-family: var(--mono);
+  font-size: 0.9em;
+}
+:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+}
+.soft {
+  color: var(--soft);
+}
+.skip {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  z-index: 50;
+  padding: 12px 18px;
+  border-radius: 99px;
+  background: #fff;
+  color: var(--ink);
+  transform: translateY(-140px);
+}
+.skip:focus {
+  transform: none;
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.icon {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.mark {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  fill: currentColor;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 20px;
+  border: 0;
+  border-radius: 99px;
+  background: var(--light);
+  color: var(--ink);
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+}
+.btn:hover {
+  background: #fff;
+}
+.btn.quiet {
+  background: transparent;
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.32);
+}
+.btn.quiet:hover {
+  background: var(--mid);
+}
+.btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.link {
+  text-underline-offset: 4px;
+  text-decoration-color: rgb(255 255 255 / 0.4);
+}
+.link:hover {
+  text-decoration-color: #fff;
+}
+button.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  text-decoration-line: underline;
+  cursor: pointer;
+}
+
+.panel {
+  padding: 22px 24px;
+  border-radius: var(--radius);
+  background: var(--card);
+}
+.panel > h2, .panel-head h2 {
+  font-size: 19px;
+  letter-spacing: -0.02em;
+}
+.panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px 16px;
+  margin-bottom: 14px;
+}
+
+/* A label: icon and word, never colour alone */
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 2px 11px 2px 9px;
+  border-radius: 99px;
+  font-size: 14px;
+  white-space: nowrap;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.3);
+}
+.tag .icon {
+  width: 14px;
+  height: 14px;
+}
+.tag.strong {
+  background: #fff;
+  color: var(--ink);
+  font-weight: 500;
+  box-shadow: none;
+}
+
+/* The score and its likely range */
+.score strong {
+  display: block;
+  font-size: clamp(56px, 7vw, 88px);
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.05em;
+}
+.score p {
+  margin-top: 8px;
+}
+.range {
+  display: block;
+  width: 100%;
+  height: 18px;
+  margin: 18px 0 6px;
+  overflow: visible;
+}
+.range .track {
+  fill: rgb(255 255 255 / 0.09);
+}
+.range .likely {
+  fill: rgb(226 228 232 / 0.42);
+}
+.range .point {
+  fill: #fff;
+}
+.scale {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  color: var(--soft);
+}
+
+.notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 18px;
+  padding: 16px 22px;
+  border-radius: 18px;
+  background: var(--mid);
+}
+.notice > div {
+  flex: 1 1 280px;
+}
+.notice b {
+  font-weight: 500;
+}
+.notice p {
+  color: var(--soft);
+}
+.notice.strong {
+  background: #fff;
+  color: var(--ink);
+}
+.notice.strong p {
+  color: var(--ink-soft);
+}
+.notice.strong .btn {
+  background: var(--ink);
+  color: #fff;
+}
+.notice.strong :focus-visible {
+  outline-color: var(--ink);
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+}
+.table th {
+  padding: 0 14px 9px 0;
+  color: var(--soft);
+  font-size: 14px;
+  font-weight: 400;
+  text-align: left;
+}
+.table td {
+  padding: 13px 14px 13px 0;
+  border-top: 1px solid var(--line);
+  vertical-align: top;
+}
+.table .num {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.scroll {
+  position: relative; /* or hidden labels inside would widen the page */
+  overflow-x: auto;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .btn, .link, a {
+    transition: background-color 0.15s, color 0.15s;
+  }
+}

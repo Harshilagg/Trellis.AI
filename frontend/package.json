@@ -1,19 +1,17 @@
 {
-  "name": "marketing-site",
+  "name": "trellis-web",
   "version": "0.1.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "next dev",
+    "dev": "next dev -H 127.0.0.1",
     "build": "next build",
-    "serve": "node scripts/serve.mjs",
+    "start": "next start -H 127.0.0.1",
+    "api": "openapi-typescript lib/api/openapi.json -o lib/api/schema.d.ts",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test:visual": "playwright test --project=visual",
-    "test:behaviour": "playwright test --project=behaviour",
-    "test:a11y": "playwright test --project=a11y",
     "test": "playwright test"
   },
   "engines": {
@@ -22,20 +20,24 @@
   "dependencies": {
     "next": "16.5.3",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "openapi-fetch": "0.17.0"
   },
   "devDependencies": {
     "@playwright/test": "1.66.1",
     "@types/node": "22.20.8",
-    "@types/pngjs": "6.0.5",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
+    "axe-core": "4.14.1",
     "eslint": "9.39.5",
     "eslint-config-next": "16.5.3",
-    "lighthouse": "13.9.1",
-    "pixelmatch": "8.0.0",
-    "pngjs": "7.0.0",
+    "openapi-typescript": "7.13.0",
     "prettier": "3.10.3",
     "typescript": "6.0.3"
+  },
+  "overrides": {
+    "openapi-typescript": {
+      "typescript": "$typescript"
+    }
   }
 }

@@ -1,0 +1,22 @@
+/* Colours, type and spacing. The look follows website-and-app: black panels in a dark frame, white
+   for what needs attention. */
+:root {
+  color-scheme: dark;
+  --bar: #101113;
+  --page: #000;
+  --card: #121316;
+  --mid: #1f2024;
+  --text: #f4f5f7;
+  --soft: #a6a9b2;
+  --light: #e4e6ea;
+  --ink: #0b0b0c;
+  --ink-soft: #4a4d54;
+  --line: rgb(255 255 255 / 0.13);
+  --field: #8a8e97;
+  --radius: 22px;
+  --radius-s: 14px;
+  --gap: 12px;
+  --side: clamp(18px, 4vw, 56px);
+  --sans: 'Instrument Sans', system-ui, 'Noto Sans Devanagari', sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}

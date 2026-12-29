@@ -65,6 +65,23 @@ async def test_openai_target_maps_http_errors(status: int, retryable: bool) -> N
     assert info.value.retryable is retryable
 
 
+@pytest.mark.parametrize(
+    ("reply", "unavailable"),
+    [(503, True), (429, True), (502, True), (504, True), (408, True), (500, False), (401, False),
+     (httpx.ConnectError("refused"), True), (httpx.ReadTimeout("slow"), True)],
+)  # fmt: skip
+async def test_which_failures_mean_unavailable(reply: int | Exception, unavailable: bool) -> None:
+    def handler(_: httpx.Request) -> httpx.Response:
+        if isinstance(reply, Exception):
+            raise reply
+        return httpx.Response(reply)
+
+    target = OpenAICompatibleTarget("t", client(handler), "https://x/v1", "m")
+    with pytest.raises(TargetError) as info:
+        await target.send(request())
+    assert info.value.unavailable is unavailable
+
+
 def test_render_template_keeps_types() -> None:
     values = {"{{input}}": "q", "{{context}}": ["a", "b"]}
     body = render_template({"q": "{{input}}", "docs": "{{context}}", "p": "Q: {{input}}"}, values)

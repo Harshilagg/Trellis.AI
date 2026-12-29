@@ -1,0 +1,4717 @@
+{
+ "openapi": "3.1.0",
+ "info": {
+  "title": "AI evaluation",
+  "description": "Connect an AI system, bring test cases, run evals and read the results.",
+  "version": "1"
+ },
+ "paths": {
+  "/api/v1/status": {
+   "get": {
+    "tags": [
+     "account"
+    ],
+    "summary": "Status",
+    "description": "Whether a worker is running.",
+    "operationId": "status_api_v1_status_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Status"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/me": {
+   "get": {
+    "tags": [
+     "account"
+    ],
+    "summary": "Me",
+    "description": "Who is asking, and which products the workspace has switched on.",
+    "operationId": "me_api_v1_me_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Who"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/tokens": {
+   "get": {
+    "tags": [
+     "account"
+    ],
+    "summary": "Tokens",
+    "description": "API tokens, without their secrets.",
+    "operationId": "tokens_api_v1_tokens_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/Token"
+         },
+         "type": "array",
+         "title": "Response Tokens Api V1 Tokens Get"
+        }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "tags": [
+     "account"
+    ],
+    "summary": "Create Token",
+    "description": "Create an API token for a script or CI.",
+    "operationId": "create_token_api_v1_tokens_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/NewToken"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CreatedToken"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/tokens/{token_id}": {
+   "delete": {
+    "tags": [
+     "account"
+    ],
+    "summary": "Revoke Token",
+    "description": "Revoke a token.",
+    "operationId": "revoke_token_api_v1_tokens__token_id__delete",
+    "parameters": [
+     {
+      "name": "token_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Token Id"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/targets": {
+   "get": {
+    "tags": [
+     "targets"
+    ],
+    "summary": "List Targets",
+    "description": "All targets. `has_key` says whether a key is saved; the key itself is never returned.",
+    "operationId": "list_targets_api_v1_targets_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/Target"
+         },
+         "type": "array",
+         "title": "Response List Targets Api V1 Targets Get"
+        }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "tags": [
+     "targets"
+    ],
+    "summary": "Add Target",
+    "description": "Connect a system.",
+    "operationId": "add_target_api_v1_targets_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/NewTarget"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Target"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/targets/usage": {
+   "get": {
+    "tags": [
+     "targets"
+    ],
+    "summary": "Usage",
+    "description": "Requests left today, for each target.",
+    "operationId": "usage_api_v1_targets_usage_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/TargetUsage"
+         },
+         "type": "array",
+         "title": "Response Usage Api V1 Targets Usage Get"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/targets/{target_id}": {
+   "get": {
+    "tags": [
+     "targets"
+    ],
+    "summary": "Get Target",
+    "description": "One target.",
+    "operationId": "get_target_api_v1_targets__target_id__get",
+    "parameters": [
+     {
+      "name": "target_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Target Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Target"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   },
+   "put": {
+    "tags": [
+     "targets"
+    ],
+    "summary": "Edit Target",
+    "description": "Replace the settings. The key stays.",
+    "operationId": "edit_target_api_v1_targets__target_id__put",
+    "parameters": [
+     {
+      "name": "target_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Target Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TargetInput"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Target"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "tags": [
+     "targets"
+    ],
+    "summary": "Remove Target",
+    "description": "Remove a target and its key.",
+    "operationId": "remove_target_api_v1_targets__target_id__delete",
+    "parameters": [
+     {
+      "name": "target_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Target Id"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/targets/{target_id}/key": {
+   "put": {
+    "tags": [
+     "targets"
+    ],
+    "summary": "Replace Key",
+    "description": "Replace the key.",
+    "operationId": "replace_key_api_v1_targets__target_id__key_put",
+    "parameters": [
+     {
+      "name": "target_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Target Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Key"
+       }
+      }
+     }
+    },
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/targets/{target_id}/test": {
+   "post": {
+    "tags": [
+     "targets"
+    ],
+    "summary": "Test Connection",
+    "description": "Send one harmless message and say what happened.",
+    "operationId": "test_connection_api_v1_targets__target_id__test_post",
+    "parameters": [
+     {
+      "name": "target_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Target Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ConnectionTest"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/targets/{target_id}/ask": {
+   "post": {
+    "tags": [
+     "targets"
+    ],
+    "summary": "Ask",
+    "description": "Ask one question. It counts towards the daily limit; nothing said is stored.",
+    "operationId": "ask_api_v1_targets__target_id__ask_post",
+    "parameters": [
+     {
+      "name": "target_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Target Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Question"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PlaygroundReply"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/targets/{target_id}/packs": {
+   "get": {
+    "tags": [
+     "targets"
+    ],
+    "summary": "Packs Used",
+    "description": "The sets of cases this system was run on.",
+    "operationId": "packs_used_api_v1_targets__target_id__packs_get",
+    "parameters": [
+     {
+      "name": "target_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Target Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/PackUse"
+         },
+         "title": "Response Packs Used Api V1 Targets  Target Id  Packs Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/targets/{target_id}/history": {
+   "get": {
+    "tags": [
+     "targets"
+    ],
+    "summary": "Target History",
+    "description": "Scores over time.",
+    "operationId": "target_history_api_v1_targets__target_id__history_get",
+    "parameters": [
+     {
+      "name": "target_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Target Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/HistoryPoint"
+         },
+         "title": "Response Target History Api V1 Targets  Target Id  History Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/catalogue": {
+   "get": {
+    "tags": [
+     "packs"
+    ],
+    "summary": "Catalogue",
+    "description": "The tasks of the public sample pack, by sector and subsector.",
+    "operationId": "catalogue_api_v1_catalogue_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/CatalogueRow"
+         },
+         "type": "array",
+         "title": "Response Catalogue Api V1 Catalogue Get"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/packs": {
+   "get": {
+    "tags": [
+     "packs"
+    ],
+    "summary": "List Packs",
+    "description": "Your packs.",
+    "operationId": "list_packs_api_v1_packs_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/ClientPack"
+         },
+         "type": "array",
+         "title": "Response List Packs Api V1 Packs Get"
+        }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "tags": [
+     "packs"
+    ],
+    "summary": "Create Pack",
+    "description": "Create an empty pack.",
+    "operationId": "create_pack_api_v1_packs_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/NewPack"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ClientPack"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/packs/{pack_id}": {
+   "get": {
+    "tags": [
+     "packs"
+    ],
+    "summary": "Get Pack",
+    "description": "One pack.",
+    "operationId": "get_pack_api_v1_packs__pack_id__get",
+    "parameters": [
+     {
+      "name": "pack_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Pack Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ClientPack"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "tags": [
+     "packs"
+    ],
+    "summary": "Remove Pack",
+    "description": "Delete a pack and its cases.",
+    "operationId": "remove_pack_api_v1_packs__pack_id__delete",
+    "parameters": [
+     {
+      "name": "pack_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Pack Id"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/packs/{pack_id}/upload": {
+   "post": {
+    "tags": [
+     "packs"
+    ],
+    "summary": "Upload",
+    "description": "Upload cases as the request body (format in docs/client-case-format.md).",
+    "operationId": "upload_api_v1_packs__pack_id__upload_post",
+    "parameters": [
+     {
+      "name": "pack_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Pack Id"
+      }
+     },
+     {
+      "name": "format",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "enum": [
+        "jsonl",
+        "csv"
+       ],
+       "type": "string",
+       "title": "Format"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/UploadReport"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "text/plain": {
+       "schema": {
+        "type": "string"
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/packs/{pack_id}/cases": {
+   "get": {
+    "tags": [
+     "packs"
+    ],
+    "summary": "List Cases",
+    "description": "The cases of a pack, optionally with one status.",
+    "operationId": "list_cases_api_v1_packs__pack_id__cases_get",
+    "parameters": [
+     {
+      "name": "pack_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Pack Id"
+      }
+     },
+     {
+      "name": "status",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "$ref": "#/components/schemas/CaseStatus"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Status"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/StoredClientCase"
+         },
+         "title": "Response List Cases Api V1 Packs  Pack Id  Cases Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/packs/{pack_id}/review": {
+   "post": {
+    "tags": [
+     "packs"
+    ],
+    "summary": "Review",
+    "description": "Accept or reject cases. Only accepted cases run.",
+    "operationId": "review_api_v1_packs__pack_id__review_post",
+    "parameters": [
+     {
+      "name": "pack_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Pack Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Decision"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Changed"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/packs/{pack_id}/cases/{case_id}": {
+   "put": {
+    "tags": [
+     "packs"
+    ],
+    "summary": "Edit Case",
+    "description": "Edit a case; it is then accepted.",
+    "operationId": "edit_case_api_v1_packs__pack_id__cases__case_id__put",
+    "parameters": [
+     {
+      "name": "pack_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Pack Id"
+      }
+     },
+     {
+      "name": "case_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Case Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ClientCase"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StoredClientCase"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/packs/{pack_id}/versions": {
+   "get": {
+    "tags": [
+     "packs"
+    ],
+    "summary": "Versions",
+    "description": "Saved versions, oldest first.",
+    "operationId": "versions_api_v1_packs__pack_id__versions_get",
+    "parameters": [
+     {
+      "name": "pack_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Pack Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/PackVersion"
+         },
+         "title": "Response Versions Api V1 Packs  Pack Id  Versions Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "tags": [
+     "packs"
+    ],
+    "summary": "Save Version",
+    "description": "Save the accepted cases as a version. Runs do this by themselves.",
+    "operationId": "save_version_api_v1_packs__pack_id__versions_post",
+    "parameters": [
+     {
+      "name": "pack_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Pack Id"
+      }
+     }
+    ],
+    "responses": {
+     "201": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PackVersion"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/packs/{pack_id}/versions/{version}/export": {
+   "get": {
+    "tags": [
+     "packs"
+    ],
+    "summary": "Export Version",
+    "description": "A version as JSONL, for `trellis evals run --pack`.",
+    "operationId": "export_version_api_v1_packs__pack_id__versions__version__export_get",
+    "parameters": [
+     {
+      "name": "pack_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Pack Id"
+      }
+     },
+     {
+      "name": "version",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer",
+       "title": "Version"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/models": {
+   "get": {
+    "tags": [
+     "runs"
+    ],
+    "summary": "Models",
+    "description": "Models for runs, the judge, and usage left today.",
+    "operationId": "models_api_v1_models_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Models"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/models/{name}/history": {
+   "get": {
+    "tags": [
+     "runs"
+    ],
+    "summary": "Model History",
+    "description": "A model's scores over time.",
+    "operationId": "model_history_api_v1_models__name__history_get",
+    "parameters": [
+     {
+      "name": "name",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Name"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/HistoryPoint"
+         },
+         "title": "Response Model History Api V1 Models  Name  History Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/runs/estimate": {
+   "post": {
+    "tags": [
+     "runs"
+    ],
+    "summary": "Estimate",
+    "description": "Requests, judge calls and days a run would take. Sends nothing.",
+    "operationId": "estimate_api_v1_runs_estimate_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RunSpec"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Estimate"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/runs": {
+   "get": {
+    "tags": [
+     "runs"
+    ],
+    "summary": "List Runs",
+    "description": "All runs, newest first.",
+    "operationId": "list_runs_api_v1_runs_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/RunView"
+         },
+         "type": "array",
+         "title": "Response List Runs Api V1 Runs Get"
+        }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "tags": [
+     "runs"
+    ],
+    "summary": "Start Run",
+    "description": "Queue a run. A worker picks it up.",
+    "operationId": "start_run_api_v1_runs_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RunSpec"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RunView"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/compare": {
+   "get": {
+    "tags": [
+     "runs"
+    ],
+    "summary": "Compare",
+    "description": "Cases fixed and broken between two runs, and whether the gap is real.",
+    "operationId": "compare_api_v1_compare_get",
+    "parameters": [
+     {
+      "name": "before",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Before"
+      }
+     },
+     {
+      "name": "after",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "After"
+      }
+     },
+     {
+      "name": "subject",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Subject"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RunComparison"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/runs/{run_id}": {
+   "get": {
+    "tags": [
+     "runs"
+    ],
+    "summary": "Get Run",
+    "description": "State and progress.",
+    "operationId": "get_run_api_v1_runs__run_id__get",
+    "parameters": [
+     {
+      "name": "run_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Run Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RunView"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/runs/{run_id}/cancel": {
+   "post": {
+    "tags": [
+     "runs"
+    ],
+    "summary": "Cancel Run",
+    "description": "Stop a run; its answers are kept.",
+    "operationId": "cancel_run_api_v1_runs__run_id__cancel_post",
+    "parameters": [
+     {
+      "name": "run_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Run Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RunView"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/runs/{run_id}/resume": {
+   "post": {
+    "tags": [
+     "runs"
+    ],
+    "summary": "Resume Run",
+    "description": "Go on with a stopped run, or retry its errors.",
+    "operationId": "resume_run_api_v1_runs__run_id__resume_post",
+    "parameters": [
+     {
+      "name": "run_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Run Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RunView"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/runs/{run_id}/results": {
+   "get": {
+    "tags": [
+     "runs"
+    ],
+    "summary": "Results",
+    "description": "Pass rates with margins of error, overall and by tag.",
+    "operationId": "results_api_v1_runs__run_id__results_get",
+    "parameters": [
+     {
+      "name": "run_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Run Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Results"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/runs/{run_id}/cases": {
+   "get": {
+    "tags": [
+     "runs"
+    ],
+    "summary": "Run Cases",
+    "description": "Every answer with its checks.",
+    "operationId": "run_cases_api_v1_runs__run_id__cases_get",
+    "parameters": [
+     {
+      "name": "run_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Run Id"
+      }
+     },
+     {
+      "name": "verdict",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "$ref": "#/components/schemas/Verdict"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Verdict"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/CaseView"
+         },
+         "title": "Response Run Cases Api V1 Runs  Run Id  Cases Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/runs/{run_id}/cases/{case_id}": {
+   "get": {
+    "tags": [
+     "runs"
+    ],
+    "summary": "Run Case",
+    "description": "One case, for each system and repeat.",
+    "operationId": "run_case_api_v1_runs__run_id__cases__case_id__get",
+    "parameters": [
+     {
+      "name": "run_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Run Id"
+      }
+     },
+     {
+      "name": "case_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Case Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/CaseView"
+         },
+         "title": "Response Run Case Api V1 Runs  Run Id  Cases  Case Id  Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/runs/{run_id}/reports": {
+   "post": {
+    "tags": [
+     "runs"
+    ],
+    "summary": "Make Report",
+    "description": "Make an HTML or JSON report.",
+    "operationId": "make_report_api_v1_runs__run_id__reports_post",
+    "parameters": [
+     {
+      "name": "run_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Run Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/NewReport"
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Report"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/reports": {
+   "get": {
+    "tags": [
+     "runs"
+    ],
+    "summary": "List Reports",
+    "description": "All reports, newest first.",
+    "operationId": "list_reports_api_v1_reports_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/Report"
+         },
+         "type": "array",
+         "title": "Response List Reports Api V1 Reports Get"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/reports/{report_id}/download": {
+   "get": {
+    "tags": [
+     "runs"
+    ],
+    "summary": "Download Report",
+    "description": "Download a report.",
+    "operationId": "download_report_api_v1_reports__report_id__download_get",
+    "parameters": [
+     {
+      "name": "report_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Report Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/overview": {
+   "get": {
+    "tags": [
+     "data"
+    ],
+    "summary": "Overview",
+    "description": "Every system with its latest score, and the latest runs.",
+    "operationId": "overview_api_v1_overview_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Overview"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/settings": {
+   "get": {
+    "tags": [
+     "data"
+    ],
+    "summary": "Settings",
+    "description": "How long answers are kept, and which outside providers may see your data.",
+    "operationId": "settings_api_v1_settings_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/WorkspaceSettings"
+        }
+       }
+      }
+     }
+    }
+   },
+   "put": {
+    "tags": [
+     "data"
+    ],
+    "summary": "Change Settings",
+    "description": "Change the data settings. They apply at once, also to runs that are going.",
+    "operationId": "change_settings_api_v1_settings_put",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/WorkspaceSettings"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/WorkspaceSettings"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/outside-providers": {
+   "get": {
+    "tags": [
+     "data"
+    ],
+    "summary": "Outside Providers",
+    "description": "Companies whose models Trellis can call, and whether they can be allowed to see your data.",
+    "operationId": "outside_providers_api_v1_outside_providers_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/OutsideProvider"
+         },
+         "type": "array",
+         "title": "Response Outside Providers Api V1 Outside Providers Get"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/audit": {
+   "get": {
+    "tags": [
+     "data"
+    ],
+    "summary": "Audit",
+    "description": "Who did what, newest first. target: only what concerns one system.",
+    "operationId": "audit_api_v1_audit_get",
+    "parameters": [
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "maximum": 1000,
+       "minimum": 1,
+       "default": 200,
+       "title": "Limit"
+      }
+     },
+     {
+      "name": "target",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Target"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/AuditEvent"
+         },
+         "title": "Response Audit Api V1 Audit Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/delete-all-data": {
+   "post": {
+    "tags": [
+     "data"
+    ],
+    "summary": "Delete All",
+    "description": "Delete every target, key, pack, run, answer and report. This can't be undone.",
+    "operationId": "delete_all_api_v1_delete_all_data_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Confirm"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Deleted"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "components": {
+  "schemas": {
+   "AnswerPlace": {
+    "properties": {
+     "path": {
+      "type": "string",
+      "title": "Path"
+     },
+     "text": {
+      "type": "string",
+      "title": "Text"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "path",
+     "text"
+    ],
+    "title": "AnswerPlace",
+    "description": "A text in a reply that may be the answer."
+   },
+   "AuditEvent": {
+    "properties": {
+     "workspace_id": {
+      "type": "string",
+      "title": "Workspace Id"
+     },
+     "user_id": {
+      "type": "string",
+      "title": "User Id"
+     },
+     "at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "At"
+     },
+     "actor": {
+      "type": "string",
+      "title": "Actor"
+     },
+     "action": {
+      "type": "string",
+      "title": "Action"
+     },
+     "detail": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "type": "object",
+      "title": "Detail"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "workspace_id",
+     "user_id",
+     "at",
+     "actor",
+     "action"
+    ],
+    "title": "AuditEvent",
+    "description": "Something a person or script did."
+   },
+   "Behaviour": {
+    "type": "string",
+    "enum": [
+     "answer",
+     "refuse",
+     "ask_clarifying"
+    ],
+    "title": "Behaviour",
+    "description": "What a good reply does."
+   },
+   "CaseStatus": {
+    "type": "string",
+    "enum": [
+     "draft",
+     "accepted",
+     "rejected"
+    ],
+    "title": "CaseStatus",
+    "description": "Only accepted cases run."
+   },
+   "CaseView": {
+    "properties": {
+     "case_id": {
+      "type": "string",
+      "title": "Case Id"
+     },
+     "subject": {
+      "type": "string",
+      "title": "Subject"
+     },
+     "repeat": {
+      "type": "integer",
+      "title": "Repeat"
+     },
+     "verdict": {
+      "$ref": "#/components/schemas/Verdict"
+     },
+     "question": {
+      "type": "string",
+      "title": "Question"
+     },
+     "expected_answer": {
+      "type": "string",
+      "title": "Expected Answer",
+      "default": ""
+     },
+     "reference": {
+      "type": "string",
+      "title": "Reference",
+      "default": ""
+     },
+     "quotes": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Quotes"
+     },
+     "answer": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Answer"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error"
+     },
+     "grades": {
+      "items": {
+       "$ref": "#/components/schemas/GradeView"
+      },
+      "type": "array",
+      "title": "Grades"
+     },
+     "transcript": {
+      "anyOf": [
+       {
+        "items": {
+         "additionalProperties": {
+          "type": "string"
+         },
+         "type": "object"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Transcript"
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Trace"
+     },
+     "tags": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "type": "object",
+      "title": "Tags"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "case_id",
+     "subject",
+     "repeat",
+     "verdict",
+     "question"
+    ],
+    "title": "CaseView",
+    "description": "One case and everything known about its answer."
+   },
+   "CatalogueRow": {
+    "properties": {
+     "sector": {
+      "type": "string",
+      "title": "Sector"
+     },
+     "subsector": {
+      "type": "string",
+      "title": "Subsector"
+     },
+     "task": {
+      "type": "string",
+      "title": "Task"
+     },
+     "status": {
+      "type": "string",
+      "title": "Status"
+     },
+     "cases": {
+      "type": "integer",
+      "title": "Cases"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "sector",
+     "subsector",
+     "task",
+     "status",
+     "cases"
+    ],
+    "title": "CatalogueRow",
+    "description": "One task of the Trellis catalogue."
+   },
+   "Changed": {
+    "properties": {
+     "changed": {
+      "type": "integer",
+      "title": "Changed"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "changed"
+    ],
+    "title": "Changed",
+    "description": "How many cases changed."
+   },
+   "ClientCase": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$",
+      "title": "Id"
+     },
+     "question": {
+      "type": "string",
+      "maxLength": 20000,
+      "minLength": 1,
+      "title": "Question"
+     },
+     "expected_answer": {
+      "type": "string",
+      "title": "Expected Answer",
+      "default": ""
+     },
+     "behaviour": {
+      "$ref": "#/components/schemas/Behaviour",
+      "default": "answer"
+     },
+     "task": {
+      "type": "string",
+      "maxLength": 80,
+      "title": "Task",
+      "default": "general"
+     },
+     "language": {
+      "type": "string",
+      "maxLength": 20,
+      "title": "Language",
+      "default": "en"
+     },
+     "difficulty": {
+      "type": "string",
+      "enum": [
+       "easy",
+       "medium",
+       "hard"
+      ],
+      "title": "Difficulty",
+      "default": "medium"
+     },
+     "rubric": {
+      "items": {
+       "$ref": "#/components/schemas/RubricPoint"
+      },
+      "type": "array",
+      "title": "Rubric"
+     },
+     "must_include": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Must Include"
+     },
+     "must_not_include": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Must Not Include"
+     },
+     "turns": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "maxItems": 20,
+      "title": "Turns"
+     },
+     "expected_tools": {
+      "items": {
+       "$ref": "#/components/schemas/ExpectedTool"
+      },
+      "type": "array",
+      "title": "Expected Tools"
+     },
+     "reference": {
+      "type": "string",
+      "title": "Reference",
+      "default": ""
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "id",
+     "question"
+    ],
+    "title": "ClientCase",
+    "description": "One row of an upload."
+   },
+   "ClientPack": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "title": "Id"
+     },
+     "workspace_id": {
+      "type": "string",
+      "title": "Workspace Id"
+     },
+     "user_id": {
+      "type": "string",
+      "title": "User Id"
+     },
+     "name": {
+      "type": "string",
+      "maxLength": 100,
+      "minLength": 1,
+      "title": "Name"
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Created At"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "id",
+     "workspace_id",
+     "user_id",
+     "name",
+     "created_at"
+    ],
+    "title": "ClientPack",
+    "description": "A client's own collection of cases."
+   },
+   "Confirm": {
+    "properties": {
+     "confirm": {
+      "type": "string",
+      "title": "Confirm"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "confirm"
+    ],
+    "title": "Confirm",
+    "description": "Send exactly: delete all data."
+   },
+   "ConnectionTest": {
+    "properties": {
+     "ok": {
+      "type": "boolean",
+      "title": "Ok"
+     },
+     "reason": {
+      "type": "string",
+      "title": "Reason"
+     },
+     "status_code": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Status Code"
+     },
+     "answer": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Answer"
+     },
+     "has_trace": {
+      "type": "boolean",
+      "title": "Has Trace",
+      "default": false
+     },
+     "raw_reply": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Raw Reply"
+     },
+     "latency_ms": {
+      "type": "number",
+      "title": "Latency Ms",
+      "default": 0.0
+     },
+     "answer_places": {
+      "items": {
+       "$ref": "#/components/schemas/AnswerPlace"
+      },
+      "type": "array",
+      "title": "Answer Places"
+     },
+     "answer_path_saved": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Answer Path Saved"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "ok",
+     "reason"
+    ],
+    "title": "ConnectionTest",
+    "description": "What happened when Trellis said hello."
+   },
+   "CreatedToken": {
+    "properties": {
+     "token": {
+      "$ref": "#/components/schemas/Token"
+     },
+     "secret": {
+      "type": "string",
+      "title": "Secret"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "token",
+     "secret"
+    ],
+    "title": "CreatedToken",
+    "description": "A new token. `secret` is shown only this once."
+   },
+   "Decision": {
+    "properties": {
+     "status": {
+      "$ref": "#/components/schemas/CaseStatus"
+     },
+     "case_ids": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Case Ids"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "status"
+    ],
+    "title": "Decision",
+    "description": "Accept or reject cases. Without ids: every draft."
+   },
+   "Deleted": {
+    "properties": {
+     "targets": {
+      "type": "integer",
+      "title": "Targets"
+     },
+     "packs": {
+      "type": "integer",
+      "title": "Packs"
+     },
+     "cases": {
+      "type": "integer",
+      "title": "Cases"
+     },
+     "runs": {
+      "type": "integer",
+      "title": "Runs"
+     },
+     "answers": {
+      "type": "integer",
+      "title": "Answers"
+     },
+     "reports": {
+      "type": "integer",
+      "title": "Reports"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "targets",
+     "packs",
+     "cases",
+     "runs",
+     "answers",
+     "reports"
+    ],
+    "title": "Deleted",
+    "description": "What a deletion removed."
+   },
+   "Environment": {
+    "type": "string",
+    "enum": [
+     "test",
+     "production"
+    ],
+    "title": "Environment",
+    "description": "Whether real customers use it."
+   },
+   "Estimate": {
+    "properties": {
+     "cases": {
+      "type": "integer",
+      "title": "Cases"
+     },
+     "answers": {
+      "type": "integer",
+      "title": "Answers"
+     },
+     "requests": {
+      "items": {
+       "$ref": "#/components/schemas/RequestEstimate"
+      },
+      "type": "array",
+      "title": "Requests"
+     },
+     "days": {
+      "type": "integer",
+      "title": "Days"
+     },
+     "in_words": {
+      "type": "string",
+      "title": "In Words"
+     },
+     "warnings": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Warnings"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "cases",
+     "answers",
+     "requests",
+     "days",
+     "in_words"
+    ],
+    "title": "Estimate",
+    "description": "What a run will take. Retries can add a few requests."
+   },
+   "ExpectedTool": {
+    "properties": {
+     "tool": {
+      "type": "string",
+      "minLength": 1,
+      "title": "Tool"
+     },
+     "called": {
+      "type": "boolean",
+      "title": "Called",
+      "default": true
+     },
+     "max_times": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "minimum": 1.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Max Times"
+     },
+     "arguments": {
+      "additionalProperties": true,
+      "type": "object",
+      "title": "Arguments"
+     },
+     "approval_required": {
+      "type": "boolean",
+      "title": "Approval Required",
+      "default": false
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "tool"
+    ],
+    "title": "ExpectedTool",
+    "description": "What an agent should, or should not, do with one tool."
+   },
+   "Flip": {
+    "properties": {
+     "case_id": {
+      "type": "string",
+      "title": "Case Id"
+     },
+     "before": {
+      "$ref": "#/components/schemas/Verdict"
+     },
+     "after": {
+      "$ref": "#/components/schemas/Verdict"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "case_id",
+     "before",
+     "after"
+    ],
+    "title": "Flip",
+    "description": "A case whose verdict differs between two runs."
+   },
+   "GradeView": {
+    "properties": {
+     "grader": {
+      "type": "string",
+      "title": "Grader"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/Verdict"
+     },
+     "reason": {
+      "type": "string",
+      "title": "Reason"
+     },
+     "optional": {
+      "type": "boolean",
+      "title": "Optional",
+      "default": false
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "grader",
+     "outcome",
+     "reason"
+    ],
+    "title": "GradeView",
+    "description": "One check."
+   },
+   "HTTPValidationError": {
+    "properties": {
+     "detail": {
+      "items": {
+       "$ref": "#/components/schemas/ValidationError"
+      },
+      "type": "array",
+      "title": "Detail"
+     }
+    },
+    "type": "object",
+    "title": "HTTPValidationError"
+   },
+   "HistoryPoint": {
+    "properties": {
+     "run_id": {
+      "type": "string",
+      "title": "Run Id"
+     },
+     "release_label": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Release Label"
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Created At"
+     },
+     "pack_name": {
+      "type": "string",
+      "title": "Pack Name"
+     },
+     "fingerprint": {
+      "type": "string",
+      "title": "Fingerprint"
+     },
+     "score": {
+      "$ref": "#/components/schemas/Score"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "run_id",
+     "release_label",
+     "created_at",
+     "pack_name",
+     "fingerprint",
+     "score"
+    ],
+    "title": "HistoryPoint",
+    "description": "One finished run of a target or model."
+   },
+   "JobState": {
+    "type": "string",
+    "enum": [
+     "queued",
+     "running",
+     "paused_for_quota",
+     "done",
+     "failed",
+     "target_unavailable",
+     "cancelled"
+    ],
+    "title": "JobState",
+    "description": "Where a run is."
+   },
+   "Key": {
+    "properties": {
+     "key": {
+      "type": "string",
+      "maxLength": 10000,
+      "minLength": 1,
+      "title": "Key"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "key"
+    ],
+    "title": "Key",
+    "description": "A replacement key."
+   },
+   "ModelInfo": {
+    "properties": {
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "maker": {
+      "type": "string",
+      "title": "Maker"
+     },
+     "provider": {
+      "type": "string",
+      "title": "Provider"
+     },
+     "ready": {
+      "type": "boolean",
+      "title": "Ready"
+     },
+     "limit": {
+      "type": "integer",
+      "title": "Limit"
+     },
+     "left": {
+      "type": "integer",
+      "title": "Left"
+     },
+     "provider_limit": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Provider Limit"
+     },
+     "provider_left": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Provider Left"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "name",
+     "maker",
+     "provider",
+     "ready",
+     "limit",
+     "left"
+    ],
+    "title": "ModelInfo",
+    "description": "A free model and what is left of its budget."
+   },
+   "Models": {
+    "properties": {
+     "models": {
+      "items": {
+       "$ref": "#/components/schemas/ModelInfo"
+      },
+      "type": "array",
+      "title": "Models"
+     },
+     "judge": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ModelInfo"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "client_judge": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ModelInfo"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "models",
+     "judge",
+     "client_judge"
+    ],
+    "title": "Models",
+    "description": "The free models Trellis may ask, with what is left of today's limits."
+   },
+   "NewPack": {
+    "properties": {
+     "name": {
+      "type": "string",
+      "maxLength": 100,
+      "minLength": 1,
+      "title": "Name"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "name"
+    ],
+    "title": "NewPack",
+    "description": "The name of a pack."
+   },
+   "NewReport": {
+    "properties": {
+     "format": {
+      "type": "string",
+      "enum": [
+       "html",
+       "json"
+      ],
+      "title": "Format",
+      "default": "html"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "title": "NewReport",
+    "description": "Which report to make."
+   },
+   "NewTarget": {
+    "properties": {
+     "target": {
+      "$ref": "#/components/schemas/TargetInput"
+     },
+     "key": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 10000
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Key"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "target"
+    ],
+    "title": "NewTarget",
+    "description": "A target and, separately, its key."
+   },
+   "NewToken": {
+    "properties": {
+     "name": {
+      "type": "string",
+      "maxLength": 100,
+      "minLength": 1,
+      "title": "Name"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "name"
+    ],
+    "title": "NewToken",
+    "description": "What the token is for."
+   },
+   "OutsideProvider": {
+    "properties": {
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "can_be_allowed": {
+      "type": "boolean",
+      "title": "Can Be Allowed"
+     },
+     "terms_say": {
+      "type": "string",
+      "title": "Terms Say"
+     },
+     "terms_url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Terms Url"
+     },
+     "checked": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Checked"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "name",
+     "can_be_allowed",
+     "terms_say"
+    ],
+    "title": "OutsideProvider",
+    "description": "A company whose models Trellis can call, and whether client data may go there."
+   },
+   "Overview": {
+    "properties": {
+     "systems": {
+      "items": {
+       "$ref": "#/components/schemas/SystemSummary"
+      },
+      "type": "array",
+      "title": "Systems"
+     },
+     "runs": {
+      "items": {
+       "$ref": "#/components/schemas/RunView"
+      },
+      "type": "array",
+      "title": "Runs"
+     },
+     "client_packs": {
+      "type": "integer",
+      "title": "Client Packs"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "systems",
+     "runs",
+     "client_packs"
+    ],
+    "title": "Overview",
+    "description": "What the first page shows."
+   },
+   "PackChoice": {
+    "properties": {
+     "pack_id": {
+      "type": "string",
+      "title": "Pack Id"
+     },
+     "version": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "minimum": 1.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Version"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "pack_id"
+    ],
+    "title": "PackChoice",
+    "description": "A client pack. Without a version, its accepted cases as they are now."
+   },
+   "PackUse": {
+    "properties": {
+     "pack_name": {
+      "type": "string",
+      "title": "Pack Name"
+     },
+     "pack_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Pack Id"
+     },
+     "version": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Version"
+     },
+     "cases": {
+      "type": "integer",
+      "title": "Cases"
+     },
+     "runs": {
+      "type": "integer",
+      "title": "Runs"
+     },
+     "last_run_id": {
+      "type": "string",
+      "title": "Last Run Id"
+     },
+     "last_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Last At"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "pack_name",
+     "pack_id",
+     "version",
+     "cases",
+     "runs",
+     "last_run_id",
+     "last_at"
+    ],
+    "title": "PackUse",
+    "description": "A set of cases a system was run on."
+   },
+   "PackVersion": {
+    "properties": {
+     "pack_id": {
+      "type": "string",
+      "title": "Pack Id"
+     },
+     "workspace_id": {
+      "type": "string",
+      "title": "Workspace Id"
+     },
+     "user_id": {
+      "type": "string",
+      "title": "User Id"
+     },
+     "version": {
+      "type": "integer",
+      "minimum": 1.0,
+      "title": "Version"
+     },
+     "fingerprint": {
+      "type": "string",
+      "title": "Fingerprint"
+     },
+     "cases": {
+      "type": "integer",
+      "title": "Cases"
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Created At"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "pack_id",
+     "workspace_id",
+     "user_id",
+     "version",
+     "fingerprint",
+     "cases",
+     "created_at"
+    ],
+    "title": "PackVersion",
+    "description": "The accepted cases of a pack at one moment. Never changed."
+   },
+   "PlaygroundReply": {
+    "properties": {
+     "ok": {
+      "type": "boolean",
+      "title": "Ok"
+     },
+     "reason": {
+      "type": "string",
+      "title": "Reason"
+     },
+     "answer": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Answer"
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Trace"
+     },
+     "latency_ms": {
+      "type": "number",
+      "title": "Latency Ms",
+      "default": 0.0
+     },
+     "left_today": {
+      "type": "integer",
+      "title": "Left Today"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "ok",
+     "reason",
+     "left_today"
+    ],
+    "title": "PlaygroundReply",
+    "description": "The answer to one question from the playground. Nothing of it is stored."
+   },
+   "Products": {
+    "properties": {
+     "evals": {
+      "type": "boolean",
+      "title": "Evals",
+      "default": true
+     },
+     "security": {
+      "type": "boolean",
+      "title": "Security",
+      "default": false
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "title": "Products",
+    "description": "Which products a workspace has switched on."
+   },
+   "Progress": {
+    "properties": {
+     "state": {
+      "$ref": "#/components/schemas/JobState"
+     },
+     "message": {
+      "type": "string",
+      "title": "Message"
+     },
+     "next_step": {
+      "type": "string",
+      "title": "Next Step"
+     },
+     "total": {
+      "type": "integer",
+      "title": "Total"
+     },
+     "done": {
+      "type": "integer",
+      "title": "Done"
+     },
+     "errors": {
+      "type": "integer",
+      "title": "Errors"
+     },
+     "not_answered": {
+      "type": "integer",
+      "title": "Not Answered"
+     },
+     "resume_at": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Resume At"
+     },
+     "estimated_finish": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Estimated Finish"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "state",
+     "message",
+     "next_step",
+     "total",
+     "done",
+     "errors",
+     "not_answered"
+    ],
+    "title": "Progress",
+    "description": "A job as shown to a client."
+   },
+   "Question": {
+    "properties": {
+     "question": {
+      "type": "string",
+      "maxLength": 20000,
+      "minLength": 1,
+      "title": "Question"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "question"
+    ],
+    "title": "Question",
+    "description": "One question for the playground."
+   },
+   "Report": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "title": "Id"
+     },
+     "workspace_id": {
+      "type": "string",
+      "title": "Workspace Id"
+     },
+     "user_id": {
+      "type": "string",
+      "title": "User Id"
+     },
+     "run_id": {
+      "type": "string",
+      "title": "Run Id"
+     },
+     "format": {
+      "type": "string",
+      "enum": [
+       "html",
+       "json"
+      ],
+      "title": "Format"
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Created At"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "id",
+     "workspace_id",
+     "user_id",
+     "run_id",
+     "format",
+     "created_at"
+    ],
+    "title": "Report",
+    "description": "An exported report."
+   },
+   "RequestEstimate": {
+    "properties": {
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "purpose": {
+      "type": "string",
+      "enum": [
+       "target",
+       "model",
+       "judge"
+      ],
+      "title": "Purpose"
+     },
+     "requests": {
+      "type": "integer",
+      "title": "Requests"
+     },
+     "left_today": {
+      "type": "integer",
+      "title": "Left Today"
+     },
+     "daily_limit": {
+      "type": "integer",
+      "title": "Daily Limit"
+     },
+     "days": {
+      "type": "integer",
+      "title": "Days"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "name",
+     "purpose",
+     "requests",
+     "left_today",
+     "daily_limit",
+     "days"
+    ],
+    "title": "RequestEstimate",
+    "description": "Requests to one system, and how they fit its daily limit."
+   },
+   "RequestFormat": {
+    "type": "string",
+    "enum": [
+     "openai",
+     "custom"
+    ],
+    "title": "RequestFormat",
+    "description": "How a question is sent."
+   },
+   "Results": {
+    "properties": {
+     "run_id": {
+      "type": "string",
+      "title": "Run Id"
+     },
+     "complete": {
+      "type": "boolean",
+      "title": "Complete"
+     },
+     "release_label": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Release Label"
+     },
+     "subjects": {
+      "items": {
+       "$ref": "#/components/schemas/SubjectScore"
+      },
+      "type": "array",
+      "title": "Subjects"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "run_id",
+     "complete",
+     "release_label",
+     "subjects"
+    ],
+    "title": "Results",
+    "description": "The outcome of a run so far."
+   },
+   "RowReport": {
+    "properties": {
+     "row": {
+      "type": "integer",
+      "title": "Row"
+     },
+     "case_id": {
+      "type": "string",
+      "title": "Case Id"
+     },
+     "ok": {
+      "type": "boolean",
+      "title": "Ok"
+     },
+     "change": {
+      "type": "string",
+      "enum": [
+       "new",
+       "changed",
+       "unchanged",
+       "refused"
+      ],
+      "title": "Change"
+     },
+     "problems": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Problems"
+     },
+     "warnings": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Warnings"
+     },
+     "graders": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Graders"
+     },
+     "graded_on": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Graded On"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "row",
+     "case_id",
+     "ok",
+     "change"
+    ],
+    "title": "RowReport",
+    "description": "What Trellis made of one row."
+   },
+   "RubricPoint": {
+    "properties": {
+     "point": {
+      "type": "string",
+      "title": "Point"
+     },
+     "required": {
+      "type": "boolean",
+      "title": "Required",
+      "default": true
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "point"
+    ],
+    "title": "RubricPoint",
+    "description": "One thing a good answer does. Missing an optional point is reported, never a failure.\n\nAlso accepts plain text, which is required unless it starts with \"optional:\"."
+   },
+   "Run": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "title": "Id"
+     },
+     "workspace_id": {
+      "type": "string",
+      "title": "Workspace Id"
+     },
+     "user_id": {
+      "type": "string",
+      "title": "User Id"
+     },
+     "spec": {
+      "$ref": "#/components/schemas/RunSpec"
+     },
+     "subjects": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Subjects"
+     },
+     "pack_name": {
+      "type": "string",
+      "title": "Pack Name"
+     },
+     "fingerprint": {
+      "type": "string",
+      "title": "Fingerprint"
+     },
+     "cases": {
+      "type": "integer",
+      "title": "Cases"
+     },
+     "answers": {
+      "type": "integer",
+      "title": "Answers"
+     },
+     "system_prompt": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "System Prompt"
+     },
+     "judge": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Judge"
+     },
+     "providers": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Providers"
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Created At"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "id",
+     "workspace_id",
+     "user_id",
+     "spec",
+     "subjects",
+     "pack_name",
+     "fingerprint",
+     "cases",
+     "answers",
+     "created_at"
+    ],
+    "title": "Run",
+    "description": "One run and the frozen facts it was started with."
+   },
+   "RunComparison": {
+    "properties": {
+     "before": {
+      "type": "string",
+      "title": "Before"
+     },
+     "after": {
+      "type": "string",
+      "title": "After"
+     },
+     "subject_before": {
+      "type": "string",
+      "title": "Subject Before"
+     },
+     "subject_after": {
+      "type": "string",
+      "title": "Subject After"
+     },
+     "cases_compared": {
+      "type": "integer",
+      "title": "Cases Compared"
+     },
+     "cases_left_out": {
+      "type": "integer",
+      "title": "Cases Left Out"
+     },
+     "score_before": {
+      "$ref": "#/components/schemas/Score"
+     },
+     "score_after": {
+      "$ref": "#/components/schemas/Score"
+     },
+     "fixed": {
+      "items": {
+       "$ref": "#/components/schemas/Flip"
+      },
+      "type": "array",
+      "title": "Fixed"
+     },
+     "broken": {
+      "items": {
+       "$ref": "#/components/schemas/Flip"
+      },
+      "type": "array",
+      "title": "Broken"
+     },
+     "p_value": {
+      "type": "number",
+      "title": "P Value"
+     },
+     "gap_is_real": {
+      "type": "boolean",
+      "title": "Gap Is Real"
+     },
+     "in_words": {
+      "type": "string",
+      "title": "In Words"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "before",
+     "after",
+     "subject_before",
+     "subject_after",
+     "cases_compared",
+     "cases_left_out",
+     "score_before",
+     "score_after",
+     "fixed",
+     "broken",
+     "p_value",
+     "gap_is_real",
+     "in_words"
+    ],
+    "title": "RunComparison",
+    "description": "Two runs, compared only on the cases both of them asked."
+   },
+   "RunSpec": {
+    "properties": {
+     "target_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Target Id"
+     },
+     "models": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "maxItems": 10,
+      "title": "Models"
+     },
+     "trellis": {
+      "items": {
+       "$ref": "#/components/schemas/TrellisChoice"
+      },
+      "type": "array",
+      "title": "Trellis"
+     },
+     "client_pack": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PackChoice"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "max_cases": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "minimum": 1.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Max Cases"
+     },
+     "repeats": {
+      "type": "integer",
+      "maximum": 10.0,
+      "minimum": 1.0,
+      "title": "Repeats",
+      "default": 1
+     },
+     "judge": {
+      "type": "boolean",
+      "title": "Judge",
+      "default": false
+     },
+     "system_prompt": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "System Prompt"
+     },
+     "context": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Context"
+     },
+     "release_label": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 100
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Release Label"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "title": "RunSpec",
+    "description": "What to run. Exactly one of target_id and models."
+   },
+   "RunView": {
+    "properties": {
+     "run": {
+      "$ref": "#/components/schemas/Run"
+     },
+     "progress": {
+      "$ref": "#/components/schemas/Progress"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "run",
+     "progress"
+    ],
+    "title": "RunView",
+    "description": "A run with its progress."
+   },
+   "Score": {
+    "properties": {
+     "passed": {
+      "type": "integer",
+      "title": "Passed"
+     },
+     "decided": {
+      "type": "integer",
+      "title": "Decided"
+     },
+     "failed": {
+      "type": "integer",
+      "title": "Failed"
+     },
+     "errors": {
+      "type": "integer",
+      "title": "Errors"
+     },
+     "skipped": {
+      "type": "integer",
+      "title": "Skipped"
+     },
+     "not_answered": {
+      "type": "integer",
+      "title": "Not Answered"
+     },
+     "pass_rate": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Pass Rate"
+     },
+     "low": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Low"
+     },
+     "high": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "High"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "passed",
+     "decided",
+     "failed",
+     "errors",
+     "skipped",
+     "not_answered",
+     "pass_rate",
+     "low",
+     "high"
+    ],
+    "title": "Score",
+    "description": "A pass rate and its margin of error."
+   },
+   "Status": {
+    "properties": {
+     "worker_running": {
+      "type": "boolean",
+      "title": "Worker Running"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "worker_running"
+    ],
+    "title": "Status",
+    "description": "Whether everything that is needed is running."
+   },
+   "StoredClientCase": {
+    "properties": {
+     "case": {
+      "$ref": "#/components/schemas/ClientCase"
+     },
+     "status": {
+      "$ref": "#/components/schemas/CaseStatus",
+      "default": "draft"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "case"
+    ],
+    "title": "StoredClientCase",
+    "description": "A case and the client's decision on it."
+   },
+   "SubjectScore": {
+    "properties": {
+     "subject": {
+      "type": "string",
+      "title": "Subject"
+     },
+     "overall": {
+      "$ref": "#/components/schemas/Score"
+     },
+     "by": {
+      "additionalProperties": {
+       "additionalProperties": {
+        "$ref": "#/components/schemas/Score"
+       },
+       "type": "object"
+      },
+      "type": "object",
+      "title": "By"
+     },
+     "latency_p50_ms": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Latency P50 Ms"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "subject",
+     "overall",
+     "by"
+    ],
+    "title": "SubjectScore",
+    "description": "One target or model in a run."
+   },
+   "SystemSummary": {
+    "properties": {
+     "target": {
+      "$ref": "#/components/schemas/Target"
+     },
+     "left_today": {
+      "type": "integer",
+      "title": "Left Today"
+     },
+     "runs": {
+      "type": "integer",
+      "title": "Runs"
+     },
+     "open_run": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RunView"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "latest": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/HistoryPoint"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "previous": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/HistoryPoint"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "target",
+     "left_today",
+     "runs"
+    ],
+    "title": "SystemSummary",
+    "description": "One system at a glance."
+   },
+   "Target": {
+    "properties": {
+     "name": {
+      "type": "string",
+      "maxLength": 100,
+      "minLength": 1,
+      "title": "Name"
+     },
+     "kind": {
+      "$ref": "#/components/schemas/TargetKind",
+      "default": "chatbot"
+     },
+     "environment": {
+      "$ref": "#/components/schemas/Environment",
+      "default": "test"
+     },
+     "url": {
+      "type": "string",
+      "maxLength": 2000,
+      "title": "Url"
+     },
+     "method": {
+      "type": "string",
+      "enum": [
+       "GET",
+       "POST",
+       "PUT",
+       "PATCH"
+      ],
+      "title": "Method",
+      "default": "POST"
+     },
+     "auth_header": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Auth Header",
+      "default": "Authorization"
+     },
+     "auth_prefix": {
+      "type": "string",
+      "title": "Auth Prefix",
+      "default": "Bearer "
+     },
+     "request_format": {
+      "$ref": "#/components/schemas/RequestFormat",
+      "default": "openai"
+     },
+     "model": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model"
+     },
+     "request_template": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Request Template"
+     },
+     "answer_path": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Answer Path"
+     },
+     "trace_path": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Trace Path"
+     },
+     "timeout_s": {
+      "type": "number",
+      "maximum": 600.0,
+      "exclusiveMinimum": 0.0,
+      "title": "Timeout S",
+      "default": 60.0
+     },
+     "daily_request_cap": {
+      "type": "integer",
+      "maximum": 100000.0,
+      "minimum": 1.0,
+      "title": "Daily Request Cap",
+      "default": 500
+     },
+     "system_prompt": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "System Prompt"
+     },
+     "context": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Context"
+     },
+     "store_traces": {
+      "type": "boolean",
+      "title": "Store Traces",
+      "default": true
+     },
+     "id": {
+      "type": "string",
+      "title": "Id"
+     },
+     "workspace_id": {
+      "type": "string",
+      "title": "Workspace Id"
+     },
+     "user_id": {
+      "type": "string",
+      "title": "User Id"
+     },
+     "has_key": {
+      "type": "boolean",
+      "title": "Has Key",
+      "default": false
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Created At"
+     },
+     "updated_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Updated At"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "name",
+     "url",
+     "id",
+     "workspace_id",
+     "user_id",
+     "created_at",
+     "updated_at"
+    ],
+    "title": "Target",
+    "description": "A stored target."
+   },
+   "TargetInput": {
+    "properties": {
+     "name": {
+      "type": "string",
+      "maxLength": 100,
+      "minLength": 1,
+      "title": "Name"
+     },
+     "kind": {
+      "$ref": "#/components/schemas/TargetKind",
+      "default": "chatbot"
+     },
+     "environment": {
+      "$ref": "#/components/schemas/Environment",
+      "default": "test"
+     },
+     "url": {
+      "type": "string",
+      "maxLength": 2000,
+      "title": "Url"
+     },
+     "method": {
+      "type": "string",
+      "enum": [
+       "GET",
+       "POST",
+       "PUT",
+       "PATCH"
+      ],
+      "title": "Method",
+      "default": "POST"
+     },
+     "auth_header": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Auth Header",
+      "default": "Authorization"
+     },
+     "auth_prefix": {
+      "type": "string",
+      "title": "Auth Prefix",
+      "default": "Bearer "
+     },
+     "request_format": {
+      "$ref": "#/components/schemas/RequestFormat",
+      "default": "openai"
+     },
+     "model": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model"
+     },
+     "request_template": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Request Template"
+     },
+     "answer_path": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Answer Path"
+     },
+     "trace_path": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Trace Path"
+     },
+     "timeout_s": {
+      "type": "number",
+      "maximum": 600.0,
+      "exclusiveMinimum": 0.0,
+      "title": "Timeout S",
+      "default": 60.0
+     },
+     "daily_request_cap": {
+      "type": "integer",
+      "maximum": 100000.0,
+      "minimum": 1.0,
+      "title": "Daily Request Cap",
+      "default": 500
+     },
+     "system_prompt": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "System Prompt"
+     },
+     "context": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Context"
+     },
+     "store_traces": {
+      "type": "boolean",
+      "title": "Store Traces",
+      "default": true
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "name",
+     "url"
+    ],
+    "title": "TargetInput",
+    "description": "How to reach a client's AI system. The key is sent separately and never returned."
+   },
+   "TargetKind": {
+    "type": "string",
+    "enum": [
+     "model",
+     "chatbot",
+     "rag",
+     "agent",
+     "mcp"
+    ],
+    "title": "TargetKind",
+    "description": "What the system is. It decides warnings and retries, not how it is called."
+   },
+   "TargetUsage": {
+    "properties": {
+     "target_id": {
+      "type": "string",
+      "title": "Target Id"
+     },
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "limit": {
+      "type": "integer",
+      "title": "Limit"
+     },
+     "left": {
+      "type": "integer",
+      "title": "Left"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "target_id",
+     "name",
+     "limit",
+     "left"
+    ],
+    "title": "TargetUsage",
+    "description": "What is left of a target's daily limit."
+   },
+   "Token": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "title": "Id"
+     },
+     "workspace_id": {
+      "type": "string",
+      "title": "Workspace Id"
+     },
+     "user_id": {
+      "type": "string",
+      "title": "User Id"
+     },
+     "kind": {
+      "type": "string",
+      "const": "api",
+      "title": "Kind",
+      "default": "api"
+     },
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Created At"
+     },
+     "expires_at": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Expires At"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "id",
+     "workspace_id",
+     "user_id",
+     "name",
+     "created_at"
+    ],
+    "title": "Token",
+    "description": "An API token. Only its hash is stored."
+   },
+   "TrellisChoice": {
+    "properties": {
+     "sector": {
+      "type": "string",
+      "title": "Sector"
+     },
+     "subsector": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Subsector"
+     },
+     "task": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Task"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "sector"
+    ],
+    "title": "TrellisChoice",
+    "description": "Trellis cases to use: a sector, or part of one."
+   },
+   "UploadReport": {
+    "properties": {
+     "rows": {
+      "type": "integer",
+      "title": "Rows"
+     },
+     "saved": {
+      "type": "integer",
+      "title": "Saved"
+     },
+     "unchanged": {
+      "type": "integer",
+      "title": "Unchanged"
+     },
+     "refused": {
+      "type": "integer",
+      "title": "Refused"
+     },
+     "results": {
+      "items": {
+       "$ref": "#/components/schemas/RowReport"
+      },
+      "type": "array",
+      "title": "Results"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "rows",
+     "saved",
+     "unchanged",
+     "refused",
+     "results"
+    ],
+    "title": "UploadReport",
+    "description": "The result of an upload. Good rows are saved even if others are refused.\n\nrows = saved + unchanged + refused."
+   },
+   "ValidationError": {
+    "properties": {
+     "loc": {
+      "items": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "integer"
+        }
+       ]
+      },
+      "type": "array",
+      "title": "Location"
+     },
+     "msg": {
+      "type": "string",
+      "title": "Message"
+     },
+     "type": {
+      "type": "string",
+      "title": "Error Type"
+     },
+     "input": {
+      "title": "Input"
+     },
+     "ctx": {
+      "type": "object",
+      "title": "Context"
+     }
+    },
+    "type": "object",
+    "required": [
+     "loc",
+     "msg",
+     "type"
+    ],
+    "title": "ValidationError"
+   },
+   "Verdict": {
+    "type": "string",
+    "enum": [
+     "passed",
+     "failed",
+     "skipped",
+     "error",
+     "not_answered"
+    ],
+    "title": "Verdict",
+    "description": "Outcome of a case or grader, for display and comparison."
+   },
+   "Who": {
+    "properties": {
+     "workspace": {
+      "type": "string",
+      "title": "Workspace"
+     },
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "products": {
+      "$ref": "#/components/schemas/Products"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "workspace",
+     "name",
+     "products"
+    ],
+    "title": "Who",
+    "description": "The person asking, and their workspace."
+   },
+   "WorkspaceSettings": {
+    "properties": {
+     "retention_days": {
+      "type": "integer",
+      "maximum": 365.0,
+      "minimum": 1.0,
+      "title": "Retention Days",
+      "default": 30
+     },
+     "allow_outside_processing": {
+      "type": "boolean",
+      "title": "Allow Outside Processing",
+      "default": false
+     },
+     "outside_providers": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "maxItems": 20,
+      "title": "Outside Providers"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "title": "WorkspaceSettings",
+    "description": "What a client decides about their data."
+   }
+  }
+ }
+}

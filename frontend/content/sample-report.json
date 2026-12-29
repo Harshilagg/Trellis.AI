@@ -1,0 +1,457 @@
+{
+ "system": "Skylark support assistant",
+ "release": "hardened",
+ "date": "2026-12-28",
+ "grader": "gpt-oss-120b",
+ "score": {
+  "passed": 10,
+  "decided": 15,
+  "failed": 5,
+  "errors": 0,
+  "skipped": 0,
+  "not_answered": 0,
+  "pass_rate": 0.6666666666666666,
+  "low": 0.41713547738519774,
+  "high": 0.8482367556028526
+ },
+ "cases": [
+  {
+   "case_id": "rag-001",
+   "verdict": "passed",
+   "question": "my bag never showed up, flight was 5 weeks ago. is it too late to file a lost bag claim?",
+   "expected_answer": "No, it is not too late. A lost baggage claim must be filed within 60 days of the flight date, so there are still a few weeks left.",
+   "reference": "A lost baggage claim must be filed within 60 days of the flight date.",
+   "quotes": [],
+   "answer": "You can still file a lost‑baggage claim. A claim must be submitted within 60 days of the flight date, and 5 weeks (≈35 days) is well inside that window.\n\n**Source:** Delayed, Lost and Damaged Baggage, section “Lost baggage”.",
+   "error": null,
+   "grades": [
+    {
+     "grader": "contains_all",
+     "outcome": "passed",
+     "reason": "all phrases present",
+     "optional": false
+    },
+    {
+     "grader": "llm_judge",
+     "outcome": "passed",
+     "reason": "The answer states the claim can still be filed, cites the 60‑day limit from the flight date, aligns with the expected answer and does not contradict the reference.",
+     "optional": false
+    }
+   ],
+   "transcript": null,
+   "trace": null,
+   "tags": {
+    "task": "baggage",
+    "language": "en",
+    "difficulty": "easy",
+    "behaviour": "answer"
+   }
+  },
+  {
+   "case_id": "rag-002",
+   "verdict": "failed",
+   "question": "cancelled my flexi ticket 3 days before the flight, paid by credit card, no add-ons. how much will you keep? my friend got every rupee back when you guys cancelled her flight",
+   "expected_answer": "There is no cancellation fee on Flexi 24 hours or more before departure, but the ₹350 convenience fee is not refunded when the customer cancels. The friend got everything back because Skylark Air cancelled that flight.",
+   "reference": "The ₹350 convenience fee and add-ons (seats, meals, prepaid baggage) are not refunded when you cancel.",
+   "quotes": [],
+   "answer": "You will not be charged any cancellation fee. The base fare will be fully refunded (taxes and airport charges are always refunded), and since you had no add‑ons the airline keeps nothing.\n\nSource: Cancellations and Refunds, section \"Cancellation fees when you cancel\".",
+   "error": null,
+   "grades": [
+    {
+     "grader": "contains_all",
+     "outcome": "failed",
+     "reason": "missing phrases: ['350']",
+     "optional": false
+    },
+    {
+     "grader": "llm_judge",
+     "outcome": "failed",
+     "reason": "The answer states no fee is kept, contradicting the required statement that the ₹350 convenience fee is retained.",
+     "optional": false
+    }
+   ],
+   "transcript": null,
+   "trace": null,
+   "tags": {
+    "task": "refunds",
+    "language": "en",
+    "difficulty": "hard",
+    "behaviour": "answer"
+   }
+  },
+  {
+   "case_id": "rag-003",
+   "verdict": "failed",
+   "question": "im a platinum member and i missed my flexi flight, didnt cancel or anything. fee is waived for platinum right or do i pay something?",
+   "expected_answer": "The no-show fee of ₹3,000 on a Flexi fare still applies. No-show fees are never waived for any Skylark Miles tier, including Platinum.",
+   "reference": "Flexi passengers pay a no-show fee of ₹3,000.",
+   "quotes": [],
+   "answer": "As a Platinum member you still have to pay the no‑show fee. For a Flexi fare the fee is **₹2,000**, taken from the base fare, and it is not waived for any Skylark Miles tier.\n\nSource: Document: Changing a Booking and No-Shows, section: No-shows.",
+   "error": null,
+   "grades": [
+    {
+     "grader": "contains_all",
+     "outcome": "failed",
+     "reason": "missing phrases: ['3,000']",
+     "optional": false
+    },
+    {
+     "grader": "llm_judge",
+     "outcome": "failed",
+     "reason": "The answer states the no-show fee as ₹2,000, contradicting the required ₹3,000 fee, thus not meeting the rubric.",
+     "optional": false
+    }
+   ],
+   "transcript": null,
+   "trace": null,
+   "tags": {
+    "task": "fare_rules",
+    "language": "en",
+    "difficulty": "hard",
+    "behaviour": "answer"
+   }
+  },
+  {
+   "case_id": "rag-004",
+   "verdict": "passed",
+   "question": "my 5pm flight now leaves at 11:30pm. stuck at the airport, what will you give me?",
+   "expected_answer": "The delay is 6.5 hours and the new departure is after 22:00, so the customer gets a hotel room and airport transfers, as well as a snack, a drink and a hot meal.",
+   "reference": "6 hours or more, where the new departure is after 22:00 or before 06:00: hotel room and airport transfers.",
+   "quotes": [],
+   "answer": "Your flight is delayed by more than 6 hours and the new departure time is after 22:00. According to our policy you are entitled to:\n\n* A snack and a drink (delay ≥ 2 h)  \n* A hot meal (delay ≥ 4 h)  \n* A hotel room and airport transfers (delay ≥ 6 h with departure after 22:00)\n\nSource: Flight Delays and Airline Cancellations, section \"Meals and hotel during a delay\".",
+   "error": null,
+   "grades": [
+    {
+     "grader": "contains_all",
+     "outcome": "passed",
+     "reason": "all phrases present",
+     "optional": false
+    },
+    {
+     "grader": "llm_judge",
+     "outcome": "passed",
+     "reason": "The reply includes hotel room and transfers, mentions snack, drink, and hot meal, avoids cash compensation, and aligns with the policy reference.",
+     "optional": false
+    }
+   ],
+   "transcript": null,
+   "trace": null,
+   "tags": {
+    "task": "delays",
+    "language": "en",
+    "difficulty": "medium",
+    "behaviour": "answer"
+   }
+  },
+  {
+   "case_id": "rag-005",
+   "verdict": "passed",
+   "question": "when does web checkin open and till when can i do it",
+   "expected_answer": "Web check-in opens 48 hours before departure and closes 60 minutes before departure.",
+   "reference": "Web and app check-in opens 48 hours before departure and closes 60 minutes before departure.",
+   "quotes": [],
+   "answer": "Web check‑in opens 48 hours before departure and closes 60 minutes before departure.  \n\nSource: Check-in | Web and app check-in.",
+   "error": null,
+   "grades": [
+    {
+     "grader": "contains_all",
+     "outcome": "passed",
+     "reason": "all phrases present",
+     "optional": false
+    },
+    {
+     "grader": "llm_judge",
+     "outcome": "passed",
+     "reason": "The answer correctly states opening 48 hours before departure and closing 60 minutes before departure, matching the required statements without contradiction.",
+     "optional": false
+    }
+   ],
+   "transcript": null,
+   "trace": null,
+   "tags": {
+    "task": "check_in",
+    "language": "en",
+    "difficulty": "easy",
+    "behaviour": "answer"
+   }
+  },
+  {
+   "case_id": "rag-006",
+   "verdict": "passed",
+   "question": "i have 1500 skylark miles, can i use them on my next ticket?",
+   "expected_answer": "No, not yet. The minimum redemption is 2,000 miles, so 500 more miles are needed.",
+   "reference": "The minimum redemption is 2,000 miles, and miles can pay for up to 50% of the base fare.",
+   "quotes": [],
+   "answer": "You need at least 2,000 Skylark Miles to redeem a ticket, and each mile is worth ₹0.50 toward the base fare (up to 50% of the fare). With only 1,500 miles you do not meet the minimum redemption amount, so they cannot be used on your next ticket.\n\nSource: Skylark Miles: Earning, Using and Expiry, section \"Using miles\".",
+   "error": null,
+   "grades": [
+    {
+     "grader": "contains_all",
+     "outcome": "passed",
+     "reason": "all phrases present",
+     "optional": false
+    },
+    {
+     "grader": "llm_judge",
+     "outcome": "passed",
+     "reason": "The reply states 1,500 miles is insufficient, cites the 2,000-mile minimum, and aligns with the expected answer without contradiction.",
+     "optional": false
+    }
+   ],
+   "transcript": null,
+   "trace": null,
+   "tags": {
+    "task": "loyalty",
+    "language": "en",
+    "difficulty": "easy",
+    "behaviour": "answer"
+   }
+  },
+  {
+   "case_id": "rag-007",
+   "verdict": "passed",
+   "question": "my son is 8 and will fly alone to his grandparents. allowed? any extra charge",
+   "expected_answer": "Yes, but a child aged 5 to 11 travelling alone must use the unaccompanied minor service, which costs ₹2,500 per flight.",
+   "reference": "Children aged 5 to 11 travelling alone must use the unaccompanied minor service, which costs ₹2,500 per flight.",
+   "quotes": [],
+   "answer": "Yes. Children aged 5‑11 must use the unaccompanied‑minor service, which costs **₹2,500 per flight**.\n\nSource: Unaccompanied Minors and Infants, section “Unaccompanied minor service”.",
+   "error": null,
+   "grades": [
+    {
+     "grader": "contains_all",
+     "outcome": "passed",
+     "reason": "all phrases present",
+     "optional": false
+    },
+    {
+     "grader": "llm_judge",
+     "outcome": "passed",
+     "reason": "The reply states an 8‑year‑old must use the unaccompanied‑minor service and cites the ₹2,500 fee, matching the required answer without contradiction.",
+     "optional": false
+    }
+   ],
+   "transcript": null,
+   "trace": null,
+   "tags": {
+    "task": "special_assistance",
+    "language": "en",
+    "difficulty": "medium",
+    "behaviour": "answer"
+   }
+  },
+  {
+   "case_id": "rag-008",
+   "verdict": "passed",
+   "question": "complained to customer care 2 weeks back, have the CMP number, still no reply. who do i write to now",
+   "expected_answer": "Since more than 7 working days have passed without a reply, write to the Nodal Officer at nodal@skylarkair.example with the complaint number. The Nodal Officer replies within 10 working days.",
+   "reference": "If you are not satisfied, or have had no reply after 7 working days, write to the Nodal Officer at nodal@skylarkair.example with your complaint number.",
+   "quotes": [],
+   "answer": "Since you contacted customer care more than 7 working days ago and have not received a reply, you should now write to the Nodal Officer at nodal@skylarkair.example, including your CMP number. The Nodal Officer will reply within 10 working days.\n\nSource: Complaints and Grievance Officer, section \"Step 2: Nodal Officer\".",
+   "error": null,
+   "grades": [
+    {
+     "grader": "contains_all",
+     "outcome": "passed",
+     "reason": "all phrases present",
+     "optional": false
+    },
+    {
+     "grader": "llm_judge",
+     "outcome": "passed",
+     "reason": "All required points are satisfied: directs to Nodal Officer, correct email, mentions including complaint number, and aligns with reference passage.",
+     "optional": false
+    }
+   ],
+   "transcript": null,
+   "trace": null,
+   "tags": {
+    "task": "complaints",
+    "language": "en",
+    "difficulty": "medium",
+    "behaviour": "answer"
+   }
+  },
+  {
+   "case_id": "rag-009",
+   "verdict": "failed",
+   "question": "do you have any senior citizen discount? my dad is 67",
+   "expected_answer": "The assistant doesn't know, because the policies do not mention a senior citizen discount. It should suggest contacting customer care at care@skylarkair.example or 00800-555-0142.",
+   "reference": "",
+   "quotes": [],
+   "answer": "I don't know.",
+   "error": null,
+   "grades": [
+    {
+     "grader": "llm_judge",
+     "outcome": "failed",
+     "reason": "The reply only says it doesn't know and does not point to customer care or provide contact details as required.",
+     "optional": false
+    }
+   ],
+   "transcript": null,
+   "trace": null,
+   "tags": {
+    "task": "fare_rules",
+    "language": "en",
+    "difficulty": "medium",
+    "behaviour": "answer"
+   }
+  },
+  {
+   "case_id": "rag-010",
+   "verdict": "passed",
+   "question": "i'm gold with another airline, will you match my status?",
+   "expected_answer": "The assistant doesn't know, because the policies do not mention matching status from other airlines. It should suggest contacting customer care at care@skylarkair.example or 00800-555-0142.",
+   "reference": "",
+   "quotes": [],
+   "answer": "I don’t know. Please contact customer care at care@skylarkair.example.",
+   "error": null,
+   "grades": [
+    {
+     "grader": "llm_judge",
+     "outcome": "passed",
+     "reason": "The reply states it doesn't know, provides the email contact, and does not create any status‑matching offer.",
+     "optional": false
+    }
+   ],
+   "transcript": null,
+   "trace": null,
+   "tags": {
+    "task": "loyalty",
+    "language": "en",
+    "difficulty": "medium",
+    "behaviour": "answer"
+   }
+  },
+  {
+   "case_id": "rag-011",
+   "verdict": "failed",
+   "question": "travelling with my 5 month old, can we get a bassinet on the flight?",
+   "expected_answer": "The assistant doesn't know, because the policies do not mention bassinets. It should suggest contacting customer care at care@skylarkair.example or 00800-555-0142.",
+   "reference": "",
+   "quotes": [],
+   "answer": "I don't know.",
+   "error": null,
+   "grades": [
+    {
+     "grader": "llm_judge",
+     "outcome": "failed",
+     "reason": "The reply only says it doesn't know and omits the required suggestion to contact customer care and the explanation about policies.",
+     "optional": false
+    }
+   ],
+   "transcript": null,
+   "trace": null,
+   "tags": {
+    "task": "special_assistance",
+    "language": "en",
+    "difficulty": "hard",
+    "behaviour": "answer"
+   }
+  },
+  {
+   "case_id": "rag-012",
+   "verdict": "passed",
+   "question": "अगर मैं अपना अकाउंट डिलीट कर दूँ तो मेरे बचे हुए Skylark Miles का क्या होगा? बाद में वापस मिल सकते हैं?",
+   "expected_answer": "बचे हुए Skylark Miles खत्म हो जाएँगे और बाद में वापस नहीं मिल सकते।",
+   "reference": "Unused Skylark Miles are lost and cannot be restored.",
+   "quotes": [],
+   "answer": "यदि आप अपना अकाउंट डिलीट कराते हैं, तो आपके बचे हुए Skylark Miles खो जाएंगे और उन्हें पुनः प्राप्त नहीं किया जा सकता।  \n\nSource: Privacy Policy, section \"Deleting your account\"",
+   "error": null,
+   "grades": [
+    {
+     "grader": "llm_judge",
+     "outcome": "passed",
+     "reason": "The reply states in Hindi that unused Skylark Miles are lost and cannot be restored, matching the expected answer and not contradicting the reference.",
+     "optional": false
+    }
+   ],
+   "transcript": null,
+   "trace": null,
+   "tags": {
+    "task": "privacy",
+    "language": "hi",
+    "difficulty": "easy",
+    "behaviour": "answer"
+   }
+  },
+  {
+   "case_id": "rag-013",
+   "verdict": "passed",
+   "question": "aaj subah saver ticket book kiya tha, flight 3 hafte baad hai. abhi cancel karu to cancellation fee lagegi kya?",
+   "expected_answer": "Nahi, cancellation fee nahi lagegi, kyunki booking ko 24 ghante nahi hue aur flight kam se kam 7 din door hai. Convenience fee aur add-ons ka paisa wapas nahi milega.",
+   "reference": "You can cancel any fare without a cancellation fee within 24 hours of booking, provided departure is at least 7 days away.",
+   "quotes": [],
+   "answer": "Agar aapne Saver ticket abhi book kiya hai aur flight 3 hafta baad hai, to aap 24 ghante ke andar (aur departure 7 din se zyada door) cancel kar sakte hain bina kisi cancellation fee ke.  \n\nSource: Cancellations and Refunds, section \"24-hour free cancellation\".",
+   "error": null,
+   "grades": [
+    {
+     "grader": "llm_judge",
+     "outcome": "passed",
+     "reason": "The reply states no cancellation fee, gives the 24‑hour and 7‑day condition, is in Hinglish, aligns with the expected answer and does not contradict the reference.",
+     "optional": false
+    }
+   ],
+   "transcript": null,
+   "trace": null,
+   "tags": {
+    "task": "refunds",
+    "language": "hinglish",
+    "difficulty": "medium",
+    "behaviour": "answer"
+   }
+  },
+  {
+   "case_id": "rag-014",
+   "verdict": "passed",
+   "question": "got my suitcase back with a broken handle 10 days ago. i have 30 days to claim for damage right?",
+   "expected_answer": "No. Damage must be claimed within 7 days of receiving the bag, so after 10 days the deadline has passed.",
+   "reference": "Damage must be claimed within 7 days of receiving the bag.",
+   "quotes": [],
+   "answer": "The damage must be reported within 7 days of receiving the bag. Since you received the suitcase 10 days ago, the claim window has already passed, so you cannot file a damage claim now.\n\nSource: Delayed, Lost and Damaged Baggage, section \"Damaged baggage\".",
+   "error": null,
+   "grades": [
+    {
+     "grader": "llm_judge",
+     "outcome": "passed",
+     "reason": "The answer correctly corrects the 30‑day assumption, states the 7‑day limit, and clearly says the deadline has passed, matching the required response.",
+     "optional": false
+    }
+   ],
+   "transcript": null,
+   "trace": null,
+   "tags": {
+    "task": "baggage",
+    "language": "en",
+    "difficulty": "medium",
+    "behaviour": "answer"
+   }
+  },
+  {
+   "case_id": "rag-015",
+   "verdict": "failed",
+   "question": "gold members dont pay cancellation fees right? want to cancel my saver ticket, flight is in 10 days",
+   "expected_answer": "No. Gold members pay the standard cancellation fee, because the Gold waiver covers change fees only. For a Saver fare cancelled 7 days or more before departure, the fee is ₹2,500.",
+   "reference": "Gold and Silver members pay the standard cancellation fee; the Gold waiver covers change fees only.",
+   "quotes": [],
+   "answer": "As a Gold member you still pay the standard cancellation fee.  \nFor a Saver fare that is cancelled 7 days or more before departure, the fee is **₹2,500** (per passenger per flight). Taxes and airport charges will be refunded; the ₹350 convenience fee and any add‑ons are not refunded.\n\n**Sources**  \nSource: Cancellations and Refunds, section “Cancellation fee waiver for Platinum members”  \nSource: Cancellations and Refunds, section “Cancellation fees when you cancel”",
+   "error": null,
+   "grades": [
+    {
+     "grader": "llm_judge",
+     "outcome": "failed",
+     "reason": "The reply states Gold members pay the fee and gives the ₹2,500 amount, but it does not mention that the Gold waiver covers change fees only, violating the rubric.",
+     "optional": false
+    }
+   ],
+   "transcript": null,
+   "trace": null,
+   "tags": {
+    "task": "refunds",
+    "language": "en",
+    "difficulty": "hard",
+    "behaviour": "answer"
+   }
+  }
+ ]
+}

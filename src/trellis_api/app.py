@@ -9,6 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from trellis_api.auth import LOCAL_NAMES, add_access
 from trellis_api.routes import account, data, packs, runs, targets
 from trellis_app.container import AppContainer
 from trellis_app.domain.errors import Conflict, Invalid, NotFound, Unauthorized, Unavailable
@@ -16,8 +17,6 @@ from trellis_core.domain.errors import TrellisError
 
 logger = logging.getLogger(__name__)
 
-HOST = "127.0.0.1"  # never another interface
-LOCAL_NAMES = ["127.0.0.1", "localhost"]  # refuses a website that points its name at this Mac
 PREFIX = "/api/v1"
 STATUS: dict[type[TrellisError], int] = {
     Invalid: 422, NotFound: 404, Conflict: 409, Unauthorized: 401, Unavailable: 503,
@@ -28,15 +27,19 @@ def _error(status: int, message: str) -> JSONResponse:
     return JSONResponse({"error": {"message": message}}, status_code=status)
 
 
-def create_app(container: AppContainer) -> FastAPI:
-    """The API over these services."""
+def create_app(container: AppContainer, password: str | None = None) -> FastAPI:
+    """The API over these services. password: asked for on every request."""
     app = FastAPI(
-        title="Trellis",
+        title="AI evaluation",
         version="1",
         description="Connect an AI system, bring test cases, run evals and read the results.",
     )
     app.state.container = container
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=LOCAL_NAMES)
+    add_access(app, password)
+    # Another website can point its own name at this computer and then read answers as if they were
+    # its own (DNS rebinding). With a password that gains it nothing, and any name may be right.
+    names = list(LOCAL_NAMES) if password is None else ["*"]
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=names)
 
     @app.exception_handler(TrellisError)
     async def known(_: Request, exc: TrellisError) -> JSONResponse:

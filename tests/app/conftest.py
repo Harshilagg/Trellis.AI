@@ -135,7 +135,7 @@ class Trellis:
         self.secrets = MemorySecrets()
         self.app = AppContainer(
             folder / "repo", self.home, FakeLibrary, self.secrets, clock=self.clock,
-            transport=httpx.MockTransport(self.network),
+            transport=httpx.MockTransport(self.network), env=ENV,
         )  # fmt: skip
         self.http = TestClient(create_app(self.app), base_url="http://localhost")
         self.worker = build_worker(self.app, ENV, httpx.MockTransport(self.network))
@@ -162,7 +162,7 @@ class Trellis:
 
     @property
     def ctx(self) -> Context:
-        return Context(org_id=self.app.store.orgs()[0].id, actor="test")
+        return self.app.accounts.default()
 
     def allow_groq(self) -> None:
         self.put("/settings", {"allow_outside_processing": True, "outside_providers": ["groq"]})
@@ -198,15 +198,5 @@ class Trellis:
 
 
 @pytest.fixture
-def signed_out(tmp_path: Path) -> Trellis:
+def trellis(tmp_path: Path) -> Trellis:
     return Trellis(tmp_path)
-
-
-@pytest.fixture
-def trellis(signed_out: Trellis) -> Trellis:
-    who = {"organisation": "Acme Bank", "name": "owner", "password": "correct horse"}
-    signed_out.post("/setup", who, 201)
-    token = signed_out.post("/tokens", {"name": "tests"}, 201)["secret"]
-    signed_out.http.cookies.clear()  # a session would expire when a test moves the clock
-    signed_out.http.headers["authorization"] = f"Bearer {token}"
-    return signed_out

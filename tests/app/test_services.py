@@ -9,55 +9,26 @@ import pytest
 from tests.app.conftest import CASE, PREFIX, TARGET, FakeLibrary, Trellis
 from trellis_app.container import AppContainer
 from trellis_app.domain.client_cases import ClientCase, graders_for, to_test_case
-from trellis_app.domain.models import Context, Org
+from trellis_app.domain.models import Context, Workspace
 from trellis_app.domain.redaction import clean, clean_text
 from trellis_core.config.logs import REDACTED
 from trellis_core.domain.errors import ConfigError
 from trellis_data.domain.tags import NewCase
 
-WHO = {"organisation": "Acme", "name": "owner", "password": "correct horse"}
-
 
 # ---------------------------------------------------------------- the API as a whole
-def test_every_endpoint_but_sign_in_needs_a_sign_in(signed_out: Trellis) -> None:
-    schema = signed_out.http.get("/openapi.json").json()
-    open_paths = {(f"{PREFIX}/status", "get"), (f"{PREFIX}/setup", "post"),
-                  (f"{PREFIX}/session", "post")}  # fmt: skip
-    checked = 0
-    for path, methods in schema["paths"].items():
-        for method in methods:
-            if (path, method) in open_paths:
-                continue
-            url = path.replace("{", "").replace("}", "")
-            response = signed_out.http.request(method, url, json={})
-            assert response.status_code == 401, (method, path)
-            checked += 1
-    assert checked > 35
-    assert signed_out.http.get("/docs").status_code == 200
-
-
-def test_requests_from_other_websites_and_names_are_refused(signed_out: Trellis) -> None:
-    t = signed_out
-    t.post("/setup", WHO, 201)
-    evil = {"origin": "https://evil.example"}
-    assert t.http.post(f"{PREFIX}/packs", json={"name": "x"}, headers=evil).status_code == 401
-    assert t.http.get(f"{PREFIX}/me", headers={"host": "evil.example"}).status_code == 400
-    same = {"origin": "http://localhost"}
-    assert t.http.post(f"{PREFIX}/packs", json={"name": "x"}, headers=same).status_code == 201
-
-
 def test_validation_errors_never_repeat_the_input(trellis: Trellis) -> None:
     body = {"target": {**TARGET, "timeout_s": "sk-not-a-number-123456789"}, "key": 5}
     response = trellis.http.post(f"{PREFIX}/targets", json=body)
     assert response.status_code == 422 and "sk-not" not in response.text
 
 
-def test_organisations_never_see_each_other(trellis: Trellis) -> None:
+def test_workspaces_never_see_each_other(trellis: Trellis) -> None:
     t = trellis
     target, pack = t.add_target()["id"], t.add_pack(CASE)
     run = t.start(target_id=target, client_pack={"pack_id": pack})["run"]["id"]
-    other = Context(org_id="org_other", actor="x")
-    t.app.store.save_org(Org(id="org_other", name="Other", created_at=t.clock.now()))
+    other = Context(workspace_id="ws_other", user_id="user_other", actor="x")
+    t.app.store.save_workspace(Workspace(id="ws_other", name="Other", created_at=t.clock.now()))
     from trellis_app.domain.errors import NotFound
 
     for call in (
@@ -76,29 +47,13 @@ def test_organisations_never_see_each_other(trellis: Trellis) -> None:
 
 
 # ---------------------------------------------------------------- accounts
-def test_account_and_tokens(signed_out: Trellis) -> None:
-    t = signed_out
-    assert t.get("/status") == {"set_up": False, "worker_running": False}
-    t.post("/setup", {**WHO, "password": "short"}, 422)
-    t.post("/setup", WHO, 201)
-    t.post("/setup", WHO, 409)
+def test_tokens(trellis: Trellis) -> None:
+    t = trellis
     made = t.post("/tokens", {"name": "ci"}, 201)
     assert made["secret"] not in json.dumps(t.get("/tokens"))
-    t.delete("/session")
-    t.get("/me", 401)
-    t.post("/session", {"name": "owner", "password": "wrong"}, 401)
-    t.post("/session", {"name": "nobody", "password": "wrong"}, 401)
-    t.post("/session", {"name": "owner", "password": WHO["password"]}, 201)
-    assert t.get("/me")["name"] == "owner"
-    t.clock.forward(hours=13)
-    t.get("/me", 401)  # the session ended
     script = {"authorization": f"Bearer {made['secret']}"}
     assert t.http.get(f"{PREFIX}/me", headers=script).json()["name"] == "API token ci"
-    t.app.accounts.reset_password("another password")
-    t.post("/session", {"name": "owner", "password": WHO["password"]}, 401)
-    t.post("/session", {"name": "owner", "password": "another password"}, 201)
     t.delete(f"/tokens/{made['token']['id']}")
-    t.http.cookies.clear()
     assert t.http.get(f"{PREFIX}/me", headers=script).status_code == 401
 
 
@@ -132,7 +87,7 @@ def test_a_key_goes_in_and_never_comes_out(trellis: Trellis, caplog: Any) -> Non
         (lambda _: httpx.ConnectError("x"), "can't reach"),
         (lambda _: httpx.ReadTimeout("x"), "no reply within 60 seconds"),
         (lambda _: {"reply": " "}, "answer is empty"),
-        (lambda _: {"reply": "hi", "t": [{"type": "nonsense"}]}, "trace is not in a format"),
+        (lambda _: {"reply": "hi", "t": [{"type": "nonsense"}]}, "trace is not in a known format"),
     ],
 )  # fmt: skip
 def test_connection_test_gives_a_plain_reason(trellis: Trellis, answer: Any, part: str) -> None:
@@ -155,12 +110,12 @@ def test_connection_test_counts_towards_the_cap(trellis: Trellis) -> None:
         ({"url": "https://me:pw@x.test/"}, "user name or password"),
         ({"request_template": {"q": "hi"}}, "{question}"),
         ({"request_template": {"q": "{question}{oops}"}}, "unknown slots"),
-        ({"answer_path": None}, "answer_path"),
+        ({"request_template": None}, "request_template"),
         ({"system_prompt": "Be kind"}, "no {system_prompt} slot"),
         ({"request_template": {"q": "{question}", "k": "sk-abcdefghijklmnopqrstuv"}}, "key field"),
         ({"request_format": "openai"}, "model name"),
         ({"auth_header": "X Key"}, "header name"),
-        ({"url": "https://groq.test/v1"}, "uses this provider itself"),
+        ({"url": "https://groq.test/v1"}, "this provider is used here"),
     ],
 )  # fmt: skip
 def test_bad_targets_are_explained(trellis: Trellis, changes: dict[str, Any], part: str) -> None:
@@ -248,6 +203,8 @@ def test_upload_reports_every_row(trellis: Trellis) -> None:
     text = "\n".join(map(json.dumps, rows)) + "\n{oops\n[1]\n"
     report = t.post(f"/packs/{pack}/upload?format=jsonl", content=text.encode())
     assert (report["rows"], report["saved"], report["refused"]) == (11, 2, 9)
+    again = t.post(f"/packs/{pack}/upload?format=jsonl", content=text.encode())
+    assert (again["saved"], again["unchanged"], again["refused"]) == (0, 2, 9)
     by_row = {r["row"]: r for r in report["results"]}
     assert by_row[1]["graders"] == ["llm_judge"] and "only the judge" in by_row[1]["warnings"][0]
     reasons = {
@@ -259,6 +216,61 @@ def test_upload_reports_every_row(trellis: Trellis) -> None:
         assert part in by_row[row]["problems"][0], by_row[row]
     assert any("personal data (phone)" in w for w in by_row[9]["warnings"])
     assert {c["status"] for c in t.get(f"/packs/{pack}/cases")} == {"draft"}
+
+
+def test_one_text_is_a_list_of_one(trellis: Trellis) -> None:
+    pack = trellis.post("/packs", {"name": "P"}, 201)["id"]
+    report = trellis.upload(
+        pack,
+        {"id": "a", "question": "q", "must_include": "₹50", "must_not_include": "a, b | c"},
+        {"id": "b", "question": "q", "must_include": "x", "must_not_include": ""},
+        {"id": "c", "question": "q", "must_include": 50},
+        {"id": "d", "question": "q", "must_include": " "},
+    )
+    assert [r["ok"] for r in report["results"]] == [True, True, False, False]
+    a, b = (c["case"] for c in trellis.get(f"/packs/{pack}/cases"))
+    assert (a["must_include"], a["must_not_include"]) == (["₹50"], ["a, b | c"])
+    assert (b["must_include"], b["must_not_include"]) == (["x"], [])
+
+
+@pytest.mark.parametrize(
+    ("email", "flagged"),
+    [
+        ("care@skylarkair.example", False), ("Asha@Mail.Bank.TEST", False), ("x@y.invalid", False),
+        ("asha@bank.in", True), ("asha@example.bank.in", True), ("asha@test.com", True),
+    ],
+)  # fmt: skip
+def test_reserved_domains_are_not_personal_data(
+    trellis: Trellis, email: str, flagged: bool
+) -> None:
+    pack = trellis.post("/packs", {"name": "P"}, 201)["id"]
+    case = {**CASE, "question": f"Is it {email}?"}
+    warnings = trellis.upload(pack, case)["results"][0]["warnings"]
+    assert any("personal data (email)" in w for w in warnings) is flagged
+    warnings = trellis.upload(pack, {**case, "reference": "call 98765 43210"})["results"][0]
+    assert "phone" in str(warnings)  # other kinds are still found next to it
+
+
+def test_optional_rubric_points(trellis: Trellis) -> None:
+    plain = ClientCase.model_validate({"id": "x", "question": "q", "rubric": ["is polite"]})
+    mixed = ["is polite", "optional: Points to care", {"point": "is short", "required": False}]
+    case = ClientCase.model_validate({"id": "x", "question": "q", "rubric": mixed})
+    needed, extra = graders_for(case)
+    assert [needed] == graders_for(plain)  # old packs and their scores stay the same
+    assert extra.optional and not needed.optional
+    assert "Points to care" in extra.params["rubric"] and "is short" in extra.params["rubric"]
+    assert "polite" not in extra.params["rubric"] and "care" not in needed.params["rubric"]
+    pack = trellis.post("/packs", {"name": "P"}, 201)["id"]
+    only = {"id": "o", "question": "q", "rubric": ["Optional: a"]}
+    report = trellis.upload(pack, only, {**only, "id": "p", "rubric": ["optional: "]})
+    assert "a required rubric point" in report["results"][0]["problems"][0]
+    assert "is empty" in report["results"][1]["problems"][0]
+    csv = b"id,question,rubric\nr,q,right | OPTIONAL: kind\n"
+    trellis.post(f"/packs/{pack}/upload?format=csv", content=csv)
+    [stored] = trellis.get(f"/packs/{pack}/cases")
+    assert stored["case"]["rubric"] == [
+        {"point": "right", "required": True}, {"point": "kind", "required": False},
+    ]  # fmt: skip
 
 
 def test_csv_upload(trellis: Trellis) -> None:
@@ -349,7 +361,7 @@ def test_estimates_and_consent(trellis: Trellis) -> None:
     assert "may not be sent to client-judge" in t.start(409, **judged)["error"]["message"]
     both = {"models": ["free-model"], "client_pack": choice, "repeats": 2}
     [line] = t.post("/runs/estimate", both)["requests"]
-    assert (line["requests"], line["days"], line["key"]) == (16, 4, "GROQ_API_KEY")
+    assert (line["requests"], line["days"]) == (16, 4)
     t.start(409, **both)
     small = t.post("/runs/estimate", {**spec, "max_cases": 3})
     assert small["cases"] == 3
@@ -436,8 +448,9 @@ def test_audit_names_every_kind_of_action(trellis: Trellis) -> None:
     target = t.add_target(key="k-123")["id"]
     t.put(f"/targets/{target}/key", {"key": "k-456"}, 204)
     t.add_pack(CASE)
+    t.post("/tokens", {"name": "ci"}, 201)
     actions = {e["action"] for e in t.get("/audit")}
-    assert {"create account", "add target", "change key", "create pack", "upload cases",
+    assert {"add target", "change key", "create pack", "upload cases",
             "review cases", "create API token"} <= actions  # fmt: skip
     assert "k-456" not in json.dumps(t.get("/audit"))
     assert len(t.get("/audit?limit=2")) == 2

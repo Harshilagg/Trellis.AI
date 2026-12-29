@@ -126,6 +126,7 @@ class CaseResult(Frozen):
     repeat: int = Field(ge=0)
     answer: str | None = None
     error: str | None = None
+    unavailable: bool = False  # the error means the target could not be reached or was too busy
     latency_ms: float = 0.0
     usage: TokenUsage = Field(default_factory=TokenUsage)
     cost_usd: float | None = None
@@ -159,10 +160,11 @@ class CaseResult(Frozen):
     def verdict(self) -> Verdict:
         """Errors and any failing required grader fail the case; all-skipped means skipped.
 
+        An unavailable target is not an error of its answers: that case is not answered.
         A case that has not failed but still awaits its judge is skipped, never passed.
         """
         if self.error is not None:
-            return Verdict.ERROR
+            return Verdict.NOT_ANSWERED if self.unavailable else Verdict.ERROR
         decided = [
             g.result.passed for g in self.grades if g.result.passed is not None and not g.optional
         ]

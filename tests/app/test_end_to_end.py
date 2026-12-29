@@ -140,14 +140,14 @@ async def test_the_whole_journey_and_the_cli_agree(trellis: Trellis, tmp_path: P
 
     # 6. keys were never stored, and deletion really deletes
     assert MARKER.encode() in on_disk(t.home) and KEY.encode() not in on_disk(t.home)
-    org = t.ctx.org_id
+    workspace = t.ctx.workspace_id
     t.post("/delete-all-data", {"confirm": "yes"}, 422)
     gone = t.post("/delete-all-data", {"confirm": "delete all data"})
     assert gone["runs"] == 2 and gone["answers"] == 12
     left = on_disk(t.home)
     for trace in (MARKER, "Bank bot", "Policies", "शुल्क", "₹1 lakh", first):
         assert trace.encode() not in left, trace
-    assert t.secrets.get(org, target) is None
+    assert t.secrets.get(workspace, target) is None
     assert t.get("/runs") == t.get("/packs") == t.get("/targets") == t.get("/reports") == []
     assert [e["action"] for e in t.get("/audit")] == ["delete all data"]
-    assert t.get("/me")["organisation"] == "Acme Bank"  # the account itself stays
+    assert t.get("/me")["workspace"] == "My workspace"  # the workspace itself stays

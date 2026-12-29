@@ -25,6 +25,7 @@ class HtmlReporter:
 
     def render(self, report: RunReport) -> RenderedReport:
         """Return report.html content."""
+        not_answered = _view.not_answered(report)  # also of targets that never answered
         report, unanswered = _view.split_unanswered(report)
         template = self._env.get_template("report.html")
         content = template.render(
@@ -37,6 +38,8 @@ class HtmlReporter:
             category_stats=_view.category_stats,
             counts=_view.counts,
             failures=_view.failures(report),
+            not_answered=not_answered,
+            optional_missed=_view.optional_missed(report),
             breakdowns=_view.breakdowns(report),
             ci_chart=Markup(_view.ci_chart_svg(report.summary.targets)),
             heat=_heat_class,

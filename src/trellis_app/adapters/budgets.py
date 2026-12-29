@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
 from trellis_app.domain.models import ModelInfo, OutsideProvider
 from trellis_core.guard.llm_guard import Budget
@@ -12,18 +12,21 @@ from trellis_core.guard.llm_models import LLM, LLMRole, Provider
 class GuardBudgets:
     """ModelBudgets over the cost guard."""
 
-    def __init__(self, budget: Callable[[], Budget]) -> None:
+    def __init__(self, budget: Callable[[], Budget], env: Mapping[str, str]) -> None:
+        """env: where the keys are. Only whether one is there is ever told."""
         self._budget = budget
+        self._env = env
 
     def _info(self, budget: Budget, llm: LLM) -> ModelInfo:
         left = budget.remaining(llm)
         skipped = budget.breaker.skipped(llm.provider, llm.model) is not None
         limits = [c for c in (left.cap, left.provider_cap) if c is not None]
+        key = budget.models.providers[llm.provider].api_key_env
         return ModelInfo(
             name=llm.name,
             maker=llm.maker,
             provider=llm.provider,
-            key=budget.models.providers[llm.provider].api_key_env,
+            ready=bool(self._env.get(key, "").strip()),
             limit=min(limits),
             left=0 if skipped else left.left or 0,
             provider_limit=left.provider_cap,

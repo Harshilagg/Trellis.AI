@@ -23,6 +23,7 @@ def tally(results: Iterable[CaseResult]) -> Stats:
         failed=counts[Verdict.FAILED],
         skipped=counts[Verdict.SKIPPED],
         errors=counts[Verdict.ERROR],
+        not_answered=counts[Verdict.NOT_ANSWERED],
     )
 
 
@@ -55,7 +56,7 @@ def consistency(results: Iterable[CaseResult]) -> float | None:
     """
     verdicts_by_case: dict[str, list[bool]] = defaultdict(list)
     for result in results:
-        if result.verdict is not Verdict.SKIPPED:
+        if result.verdict not in (Verdict.SKIPPED, Verdict.NOT_ANSWERED):
             verdicts_by_case[result.case_id].append(result.verdict is Verdict.PASSED)
     shares = [_majority_share(v) for v in verdicts_by_case.values() if len(v) >= 2]
     return sum(shares) / len(shares) if shares else None

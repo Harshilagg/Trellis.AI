@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import os
+from collections.abc import Callable, Mapping
 from functools import cached_property
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -16,6 +17,7 @@ from trellis_app.ports import CaseLibrary, ModelBudgets, SecretStore
 from trellis_app.services.accounts import AccountService
 from trellis_app.services.audit import Audit
 from trellis_app.services.data import DataService
+from trellis_app.services.overview import OverviewService
 from trellis_app.services.packs import PackService
 from trellis_app.services.results import ResultService
 from trellis_app.services.runs import RunService
@@ -31,6 +33,21 @@ from trellis_core.ports.evaluation import Clock
 from trellis_core.registry import Registry
 from trellis_core.reporting.html_reporter import HtmlReporter
 from trellis_core.system.clock import SystemClock
+
+# Domains reserved for examples (RFC 2606): nobody can have an address there. Only the upload
+# check skips them; the no_pii grader doesn't, because planted test data looks like this.
+RESERVED_DOMAINS = (".example", ".test", ".invalid")
+
+
+def _kinds_of_pii(text: str) -> list[str]:
+    """What may be real personal data in a test case."""
+    return sorted(
+        {
+            kind.value
+            for kind, value in find_pii(text, list(PiiType), [])
+            if not (kind is PiiType.EMAIL and value.lower().endswith(RESERVED_DOMAINS))
+        }
+    )
 
 
 class AppContainer:
@@ -48,6 +65,7 @@ class AppContainer:
         budgets: ModelBudgets | None = None,
         clock: Clock | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
+        env: Mapping[str, str] | None = None,
     ) -> None:
         self.root = root
         self.folder = home.expanduser().resolve() / "app"
@@ -58,6 +76,7 @@ class AppContainer:
         self._budgets = budgets
         self.clock: Clock = clock or SystemClock()
         self._transport = transport
+        self._env = os.environ if env is None else env
 
     @cached_property
     def store(self) -> SqliteClientStore:
@@ -81,7 +100,7 @@ class AppContainer:
     @property
     def budgets(self) -> ModelBudgets:
         """What is left of each model's day."""
-        return self._budgets or GuardBudgets(self.budget)
+        return self._budgets or GuardBudgets(self.budget, self._env)
 
     @cached_property
     def audit(self) -> Audit:
@@ -90,7 +109,7 @@ class AppContainer:
 
     @cached_property
     def accounts(self) -> AccountService:
-        """Sign-in."""
+        """The default user, and API tokens."""
         return AccountService(self.store, self.audit, self.clock)
 
     @cached_property
@@ -116,7 +135,7 @@ class AppContainer:
             self.audit,
             self.clock,
             lambda spec: graders.get(spec.type)(spec),
-            lambda text: sorted({kind.value for kind, _ in find_pii(text, list(PiiType), [])}),
+            _kinds_of_pii,
         )
 
     @cached_property
@@ -135,6 +154,11 @@ class AppContainer:
     def results(self) -> ResultService:
         """Results."""
         return ResultService(self.store, HtmlReporter(), self.audit, self.clock)
+
+    @cached_property
+    def overviews(self) -> OverviewService:
+        """Summaries."""
+        return OverviewService(self.store, self.targets, self.runs, self.results)
 
     @cached_property
     def data(self) -> DataService:

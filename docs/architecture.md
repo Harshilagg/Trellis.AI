@@ -5,9 +5,9 @@ or sold together or apart, because **a product never imports another product**.
 
 ```mermaid
 flowchart TD
+    FRONT["frontend<br/>Next.js: website and apps"] -->|"HTTP API only"| API
     CLI["trellis_cli<br/>the trellis command"] --> DATA & EVALS & SEC & API & WORKER
     API["trellis_api<br/>REST API, this computer only"] --> APP
-    API -->|"cases, read only"| DATA
     WORKER["trellis_worker<br/>runs the queue"] --> APP
     APP["trellis_app<br/>client targets, packs, runs"] --> CORE
     DATA["trellis_data<br/>sources to verified cases"] --> CORE
@@ -21,8 +21,8 @@ flowchart TD
 `tests/unit/test_architecture.py` fails the build if one is broken.
 
 1. `trellis_cli` may import every package. Products import only `trellis_core`. Core imports none
-   of them. Two packages join products: `trellis_worker` runs `trellis_app`'s jobs, and
-   `trellis_api` serves `trellis_app` and reads Trellis' cases from `trellis_data`.
+   of them. `trellis_worker` runs `trellis_app`'s jobs and `trellis_api` serves it; neither
+   can import `trellis_data`. The screens are in `frontend/` and use only the API.
 2. In core, `domain`, `ports` and `stats` do no I/O and import only each other.
 3. In core, `engine` works through ports. It never imports a concrete grader, target or store.
 4. In products, files and network are touched only in `adapters/`, `storage/`, `config/`, `cli.py`
@@ -68,6 +68,15 @@ port.
 | `trellis_app/storage/`, `adapters/` | SQLite, the system keychain, HTTP |
 | `trellis_worker/` | takes a job, runs it with the core engine, saves each answer at once |
 | `trellis_api/` | routes only: read the request, call one service, return its model |
+| `frontend/` | the website, Evals and Security ([guide](WEBSITE.md)) |
+
+**Who is asking.** There is no sign-in. The first start creates one user and one workspace, and `trellis_api/auth.py`
+answers every request as that user, or as the owner of its API token. Every client record holds a `workspace_id` and a
+`user_id`, so a sign-in later replaces one function (`_who`) and no table. A workspace also says which products are on.
+
+**What keeps others out.** Both servers listen on `127.0.0.1`, answer only to that name and `localhost`, and refuse
+changes that come from another website. On any other address they don't start without `TRELLIS_ACCESS_PASSWORD`, and
+then ask for it on every request. The API and Next.js each check all of this, so neither is a way around the other.
 
 **Separation.** `trellis_app` can't import `trellis_data`, and the other way round. An exported client
 case is marked `origin: client`, and `trellis data push` refuses it. So a client's case has no path
@@ -78,7 +87,7 @@ never reads Firestore, an old score can be reproduced, and changing a pack doesn
 
 **Jobs.** `queued → running → done`, or `paused_for_quota` (with a resume time), `failed`, `cancelled`.
 
-- One job per organisation runs at a time.
+- One job per workspace runs at a time.
 - The worker sends a heartbeat. After 60 seconds without one, another worker takes the job over and
   asks only what has no saved answer.
 - An agent or MCP server gets each question once, because repeating it could repeat an action.
@@ -183,6 +192,8 @@ message.
 
 - **Skipped is not failed.** A grader that can't decide returns `passed=None` and is left out of
   pass rates. Errors do count as failures, and are shown separately.
+- **Not answered is not failed either.** When a target is unavailable (no connection, a timeout, HTTP
+  408, 429, 502, 503 or 504), the case is listed as "not answered" and is in no pass rate.
 - **Secrets come only from environment variables.** Config files hold variable names.
 - **Judge prompts are versioned.** New wording means a new version, because it is part of the cache
   key.

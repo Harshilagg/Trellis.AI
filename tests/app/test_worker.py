@@ -2,14 +2,14 @@
 
 import asyncio
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 import httpx
 import pytest
 
 from tests.app.conftest import CASE, ENV, Trellis
-from trellis_app.domain.models import Job, OrgSettings
+from trellis_app.domain.models import Job, WorkspaceSettings
 from trellis_worker.main import build_worker
 
 
@@ -69,7 +69,7 @@ async def test_a_crashed_worker_is_replaced_and_nothing_is_asked_twice(trellis: 
     with pytest.raises(Killed):
         await t.worker._runner(job).run(job, Silent())
     await asyncio.sleep(0.05)  # let answers already on their way land
-    saved = len(t.app.store.results(t.ctx.org_id, run))
+    saved = len(t.app.store.results(t.ctx.workspace_id, run))
     assert 1 <= saved <= 3 and progress(t, run)["state"] == "running"
 
     t.network.answer = lambda body: {"reply": body["q"]}
@@ -79,7 +79,7 @@ async def test_a_crashed_worker_is_replaced_and_nothing_is_asked_twice(trellis: 
     await t.work()
     assert progress(t, run)["state"] == "done"
     assert len(t.network.client) - before == 6 - saved
-    assert len(t.app.store.results(t.ctx.org_id, run)) == 6
+    assert len(t.app.store.results(t.ctx.workspace_id, run)) == 6
 
 
 async def test_cancel_stops_a_running_job_and_keeps_answers(trellis: Trellis) -> None:
@@ -89,11 +89,11 @@ async def test_cancel_stops_a_running_job_and_keeps_answers(trellis: Trellis) ->
     worker = build_worker(t.app, ENV, httpx.MockTransport(slow(t)))
     worker._beat_s = 0.02
     working = asyncio.create_task(worker.run_once())
-    while not t.app.store.results(t.ctx.org_id, run):
+    while not t.app.store.results(t.ctx.workspace_id, run):
         await asyncio.sleep(0.01)
     assert t.post(f"/runs/{run}/cancel")["progress"]["state"] == "cancelled"
     await asyncio.wait_for(working, 5)
-    kept = len(t.app.store.results(t.ctx.org_id, run))
+    kept = len(t.app.store.results(t.ctx.workspace_id, run))
     assert 0 < kept < 20 and progress(t, run)["state"] == "cancelled"
     t.post(f"/runs/{run}/cancel", status=409)
     t.post(f"/runs/{run}/resume")
@@ -113,11 +113,11 @@ async def test_deleting_data_during_a_run_leaves_nothing_behind(trellis: Trellis
     t = trellis
     target, pack = t.add_target()["id"], t.add_pack(*cases(20))
     run = t.start(target_id=target, client_pack={"pack_id": pack})["run"]["id"]
-    org = t.ctx.org_id
+    workspace = t.ctx.workspace_id
     worker = build_worker(t.app, ENV, httpx.MockTransport(slow(t)))
     worker._beat_s = 0.02
     working = asyncio.create_task(worker.run_once())
-    while not t.app.store.results(org, run):
+    while not t.app.store.results(workspace, run):
         await asyncio.sleep(0.01)
     t.post("/delete-all-data", {"confirm": "delete all data"})
     await asyncio.wait_for(working, 5)
@@ -132,7 +132,7 @@ async def test_a_stopped_worker_puts_its_job_back(trellis: Trellis) -> None:
     working = asyncio.create_task(
         build_worker(t.app, ENV, httpx.MockTransport(slow(t))).run_forever()
     )
-    while not t.app.store.results(t.ctx.org_id, run):
+    while not t.app.store.results(t.ctx.workspace_id, run):
         await asyncio.sleep(0.01)
     working.cancel()
     with pytest.raises(asyncio.CancelledError):
@@ -140,7 +140,7 @@ async def test_a_stopped_worker_puts_its_job_back(trellis: Trellis) -> None:
     assert progress(t, run)["state"] == "queued"
 
 
-async def test_one_job_at_a_time_per_organisation(trellis: Trellis) -> None:
+async def test_one_job_at_a_time_per_workspace(trellis: Trellis) -> None:
     t = trellis
     target, pack = t.add_target()["id"], t.add_pack(CASE)
     for _ in range(2):
@@ -165,6 +165,78 @@ async def test_a_dead_system_fails_the_run_quickly(trellis: Trellis) -> None:
     assert progress(t, run)["state"] == "done" and progress(t, run)["errors"] == 0
 
 
+def refused_connection(_: Any) -> Any:
+    return httpx.ConnectError("connection refused")
+
+
+def no_reply(_: Any) -> Any:
+    return httpx.ReadTimeout("too slow")
+
+
+def status(code: int) -> Any:
+    return lambda _: httpx.Response(code, json={})
+
+
+@pytest.mark.parametrize("down", [status(503), status(429), refused_connection, no_reply])
+async def test_an_unavailable_system_never_lowers_the_score(trellis: Trellis, down: Any) -> None:
+    t = trellis
+    t.network.answer = lambda body: (
+        down(body) if body["q"] in ("hello 1", "hello 3") else {"reply": body["q"]}
+    )
+    target, pack = t.add_target(kind="agent")["id"], t.add_pack(*cases(4))
+    run = await t.finished(target_id=target, client_pack={"pack_id": pack})
+    state = progress(t, run)
+    assert (state["errors"], state["not_answered"]) == (0, 2)
+    assert "2 cases not answered" in state["message"]
+    overall = t.get(f"/runs/{run}/results")["subjects"][0]["overall"]
+    assert (overall["passed"], overall["decided"], overall["not_answered"]) == (2, 2, 2)
+    assert overall["pass_rate"] == 1.0
+    missing = t.get(f"/runs/{run}/cases?verdict=not_answered")
+    assert [c["case_id"] for c in missing] == ["c1", "c3"]
+    for kind in ("html", "json"):
+        report = t.post(f"/runs/{run}/reports", {"format": kind}, 201)["id"]
+        text = t.get(f"/reports/{report}/download")
+        assert "c3" in str(text) and ("Not answered (2)" in str(text) or kind == "json")
+    t.network.answer = lambda body: {"reply": body["q"]}
+    t.post(f"/runs/{run}/resume")
+    await t.work()
+    assert progress(t, run)["not_answered"] == 0 and len(t.network.client) == 6
+
+
+async def test_an_outage_stops_the_run_and_gives_no_result(trellis: Trellis) -> None:
+    t = trellis
+    t.network.answer = status(503)
+    target, pack = t.add_target(kind="agent")["id"], t.add_pack(*cases(30))
+    run = t.start(target_id=target, client_pack={"pack_id": pack})["run"]["id"]
+    await t.work()
+    state = progress(t, run)
+    assert state["state"] == "target_unavailable" and "503" in state["message"]
+    subject = t.get(f"/runs/{run}/results")["subjects"][0]
+    for score in (subject["overall"], subject["by"]["task"]["general"]):
+        assert score["decided"] == 0
+        assert score["pass_rate"] is score["low"] is score["high"] is None
+    t.network.answer = lambda body: {"reply": body["q"]}
+    t.post(f"/runs/{run}/resume")
+    await t.work()
+    assert progress(t, run)["state"] == "done"
+
+
+async def test_other_errors_still_count_but_are_no_result_alone(trellis: Trellis) -> None:
+    t = trellis
+    target, pack = t.add_target(kind="agent")["id"], t.add_pack(*cases(2))
+    t.network.answer = status(500)
+    run = t.start(target_id=target, client_pack={"pack_id": pack})["run"]["id"]
+    await t.work()
+    assert progress(t, run)["state"] == "failed"
+    overall = t.get(f"/runs/{run}/results")["subjects"][0]["overall"]
+    assert (overall["errors"], overall["pass_rate"], overall["high"]) == (2, None, None)
+    t.network.answer = lambda b: {"reply": b["q"]} if b["q"] == "hello 0" else status(500)(b)
+    t.post(f"/runs/{run}/resume")
+    await t.work()
+    overall = t.get(f"/runs/{run}/results")["subjects"][0]["overall"]
+    assert (overall["errors"], overall["pass_rate"]) == (1, 0.5)
+
+
 async def test_an_agent_is_never_asked_twice_but_a_chatbot_is(trellis: Trellis) -> None:
     t = trellis
     pack = t.add_pack(CASE)
@@ -176,6 +248,7 @@ async def test_an_agent_is_never_asked_twice_but_a_chatbot_is(trellis: Trellis) 
         await t.work()
         assert len(t.network.client) == calls
         assert "every request failed" in progress(t, run)["message"]
+        assert progress(t, run)["state"] == "target_unavailable"
 
 
 async def test_judge_waits_for_its_limit_and_answers_are_not_asked_again(trellis: Trellis) -> None:
@@ -199,7 +272,7 @@ async def test_judge_waits_for_its_limit_and_answers_are_not_asked_again(trellis
         .replace("daily_cap: 4", "daily_cap: 9")
     )
     del t.app.__dict__["models"]
-    t.clock.forward(days=2)
+    t.clock.time = datetime.fromisoformat(state["resume_at"]) + timedelta(minutes=1)
     await t.work()
     assert progress(t, run)["state"] == "done"
     assert (len(t.network.client), len(t.network.models)) == (6, 6)
@@ -291,8 +364,10 @@ async def test_the_worker_checks_consent_itself(trellis: Trellis) -> None:
     t.allow_groq()
     pack = t.add_pack({"id": "j", "question": "q", "expected_answer": "a"})
     run = t.start(target_id=t.add_target()["id"], client_pack={"pack_id": pack}, judge=True)
-    org = t.app.store.org(t.ctx.org_id)
-    t.app.store.save_org(org.model_copy(update={"settings": OrgSettings()}))  # behind the API
+    workspace = t.app.store.workspace(t.ctx.workspace_id)
+    t.app.store.save_workspace(
+        workspace.model_copy(update={"settings": WorkspaceSettings()})
+    )  # behind the API
     await t.work()
     state = progress(t, run["run"]["id"])
     assert state["state"] == "failed" and "no longer be sent to groq" in state["message"]

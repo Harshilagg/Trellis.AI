@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from dataclasses import dataclass
 from typing import Any
 
 import httpx
@@ -10,14 +11,17 @@ import httpx
 from trellis_app.domain.models import (
     ACTS,
     SLOT,
+    Asked,
     ConnectionTest,
     RequestFormat,
     Target,
+    new_id,
 )
-from trellis_app.domain.redaction import clean_text
+from trellis_app.domain.redaction import clean, clean_text
+from trellis_app.domain.replies import answer_places
 from trellis_core.domain.enums import Role
 from trellis_core.domain.errors import TargetError
-from trellis_core.domain.results import SESSION_KEY, Message, TargetRequest
+from trellis_core.domain.results import SESSION_KEY, Message, TargetRequest, TargetResponse
 from trellis_core.ports.evaluation import Target as EngineTarget
 from trellis_core.targets.http_app import HttpAppTarget
 from trellis_core.targets.openai_compatible import OpenAICompatibleTarget
@@ -74,14 +78,23 @@ def attempts(target: Target) -> int:
     return 1 if target.kind in ACTS else 2
 
 
+@dataclass(frozen=True)
+class _Heard:
+    """One question and what came back."""
+
+    reply: TargetResponse | None
+    problem: TargetError | None
+    response: httpx.Response | None
+    latency_ms: float
+
+
 class HttpProber:
     """Prober over HTTP."""
 
     def __init__(self, transport: httpx.AsyncBaseTransport | None = None) -> None:
         self._transport = transport
 
-    async def probe(self, target: Target, key: str | None) -> ConnectionTest:
-        """See the port."""
+    async def _ask(self, target: Target, key: str | None, question: str, name: str) -> _Heard:
         seen: list[httpx.Response] = []
 
         async def keep(response: httpx.Response) -> None:
@@ -90,44 +103,81 @@ class HttpProber:
 
         system = [target.system_prompt] if target.system_prompt else []
         request = TargetRequest(
-            case_id="connection-test",
+            case_id=name,
             messages=[
                 *(Message(role=Role.SYSTEM, content=s) for s in system),
-                Message(role=Role.USER, content=HELLO),
+                Message(role=Role.USER, content=question),
             ],
             context=[target.context] if target.context else [],
-            metadata={SESSION_KEY: "connection-test"},
+            metadata={SESSION_KEY: name},
         )
         started = time.monotonic()
-        problem: TargetError | None = None
-        answer = None
-        has_trace = False
+        reply = problem = None
         async with httpx.AsyncClient(
             timeout=target.timeout_s, transport=self._transport, event_hooks={"response": [keep]}
         ) as client:
             try:
                 reply = await build_target(target, key, client).send(request)
-                answer, has_trace = reply.text, reply.trace is not None
             except TargetError as exc:
                 problem = exc
+        spent = (time.monotonic() - started) * 1000
+        return _Heard(reply, problem, seen[-1] if seen else None, spent)
+
+    async def probe(self, target: Target, key: str | None) -> ConnectionTest:
+        """See the port."""
+        heard = await self._ask(target, key, HELLO, "connection-test")
         secrets = [key] if key else []
-        response = seen[-1] if seen else None
-        raw = clean_text(response.text, secrets)[:MAX_RAW_CHARS] if response is not None else None
-        if problem is None and not (answer or "").strip():
-            reason, ok = "connected, but the answer is empty", False
-        elif problem is None:
-            reason, ok = "connected, and the answer was found", True
-        else:
-            reason, ok = _plain_reason(problem, response, target, bool(key)), False
+        response = heard.response
+        answer = heard.reply.text if heard.reply else ""
+        ok, reason = _outcome(heard, target, bool(key))
+        places = []
+        if not ok and response is not None and response.is_success:
+            places = answer_places(_json(response), HELLO, target.trace_at)
         return ConnectionTest(
             ok=ok,
             reason=reason,
             status_code=response.status_code if response is not None else None,
-            answer=clean_text(answer, secrets) if ok and answer else None,
-            has_trace=has_trace,
-            raw_reply=raw,
-            latency_ms=(time.monotonic() - started) * 1000,
+            answer=clean_text(answer, secrets) if ok else None,
+            has_trace=heard.reply is not None and heard.reply.trace is not None,
+            raw_reply=clean_text(response.text, secrets)[:MAX_RAW_CHARS]
+            if response is not None
+            else None,
+            latency_ms=heard.latency_ms,
+            answer_places=[
+                p.model_copy(update={"text": clean_text(p.text, secrets)}) for p in places
+            ],
         )
+
+    async def ask(self, target: Target, key: str | None, question: str) -> Asked:
+        """See the port."""
+        heard = await self._ask(target, key, question, new_id("play"))
+        secrets = [key] if key else []
+        ok, reason = _outcome(heard, target, bool(key))
+        trace = heard.reply.trace if heard.reply else None
+        return Asked(
+            ok=ok,
+            reason=reason,
+            answer=clean_text(heard.reply.text, secrets) if ok and heard.reply else None,
+            trace=clean(trace.model_dump(mode="json"), secrets) if trace else None,
+            latency_ms=heard.latency_ms,
+        )
+
+
+def _json(response: httpx.Response) -> Any:
+    try:
+        return response.json()
+    except ValueError:
+        return None
+
+
+def _outcome(heard: _Heard, target: Target, has_key: bool) -> tuple[bool, str]:
+    if heard.problem is not None:
+        return False, _plain_reason(heard.problem, heard.response, target, has_key)
+    if not target.is_ready:
+        return False, "connected; now choose where the answer is in the reply"
+    if heard.reply is None or not heard.reply.text.strip():
+        return False, "connected, but the answer is empty"
+    return True, "connected, and the answer was found"
 
 
 def _plain_reason(
@@ -155,6 +205,6 @@ def _plain_reason(
     except ValueError:
         return "the reply is not JSON"
     if "invalid trace" in str(problem):
-        return "the answer arrived, but the trace is not in a format Trellis knows"
+        return "the answer arrived, but the trace is not in a known format"
     where = target.answer_path or "choices[0].message.content"
     return f"the reply has no answer at {where}: compare it with the raw reply"

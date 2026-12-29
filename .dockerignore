@@ -1,0 +1,18 @@
+# Only what the images need. Everything else, such as .env, data and runs, stays out.
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!LICENSE
+!src
+!config
+!packs
+!docs
+!frontend
+frontend/node_modules
+frontend/.next
+frontend/out
+frontend/test-results
+frontend/.env*
+**/__pycache__
+**/.DS_Store

@@ -8,6 +8,7 @@ from typing import Protocol
 
 from trellis_app.domain.client_cases import StoredClientCase
 from trellis_app.domain.models import (
+    Asked,
     AuditEvent,
     CatalogueRow,
     ClientPack,
@@ -16,7 +17,6 @@ from trellis_app.domain.models import (
     Job,
     JobState,
     ModelInfo,
-    Org,
     OutsideProvider,
     PackVersion,
     Report,
@@ -25,6 +25,7 @@ from trellis_app.domain.models import (
     Token,
     TrellisChoice,
     User,
+    Workspace,
 )
 from trellis_core.domain.cases import TestCase, TestPack
 from trellis_core.domain.reports import RunManifest
@@ -50,66 +51,66 @@ class WorkerStore(Protocol):
         """Save progress or the final state. False if this worker no longer holds the job."""
         ...
 
-    def run(self, org_id: str, run_id: str) -> Run:
+    def run(self, workspace_id: str, run_id: str) -> Run:
         """The run."""
         ...
 
-    def run_cases(self, org_id: str, run_id: str) -> TestPack:
+    def run_cases(self, workspace_id: str, run_id: str) -> TestPack:
         """The frozen cases of the run."""
         ...
 
-    def target(self, org_id: str, target_id: str) -> Target:
+    def target(self, workspace_id: str, target_id: str) -> Target:
         """The target."""
         ...
 
-    def allowed_providers(self, org_id: str) -> frozenset[str]:
-        """The outside providers that may see this organisation's data now."""
+    def allowed_providers(self, workspace_id: str) -> frozenset[str]:
+        """The outside providers that may see this workspace's data now."""
         ...
 
-    def save_manifest(self, org_id: str, manifest: RunManifest) -> None:
+    def save_manifest(self, workspace_id: str, manifest: RunManifest) -> None:
         """Remember how the run was started."""
         ...
 
-    def manifest(self, org_id: str, run_id: str) -> RunManifest | None:
+    def manifest(self, workspace_id: str, run_id: str) -> RunManifest | None:
         """What was remembered, if the run has started."""
         ...
 
-    def save_result(self, org_id: str, run_id: str, result: CaseResult) -> None:
+    def save_result(self, workspace_id: str, run_id: str, result: CaseResult) -> None:
         """Save one answer. A second result for the same case and repeat replaces the first."""
         ...
 
-    def results(self, org_id: str, run_id: str) -> list[CaseResult]:
+    def results(self, workspace_id: str, run_id: str) -> list[CaseResult]:
         """Every answer so far."""
         ...
 
     def count_request(
-        self, org_id: str, target_id: str, now: datetime, cap: int
+        self, workspace_id: str, target_id: str, now: datetime, cap: int
     ) -> datetime | None:
         """Count one request to a target. If the daily cap is used up: when one is free again."""
         ...
 
 
 class ClientStore(WorkerStore, Protocol):
-    """Everything a client owns. Every method is limited to one organisation."""
+    """Everything a client owns. Every method is limited to one workspace."""
 
-    def save_org(self, org: Org) -> None:
+    def save_workspace(self, workspace: Workspace) -> None:
         """Create or replace."""
         ...
 
-    def org(self, org_id: str) -> Org:
+    def workspace(self, workspace_id: str) -> Workspace:
         """Read, or raise NotFound."""
         ...
 
-    def orgs(self) -> list[Org]:
-        """Every organisation (for housekeeping)."""
+    def workspaces(self) -> list[Workspace]:
+        """Every workspace (for housekeeping)."""
         ...
 
-    def save_user(self, user: User) -> None:
-        """Create or replace."""
+    def first_start(self, workspace: Workspace, user: User) -> None:
+        """Create them, unless there is a user already."""
         ...
 
     def users(self) -> list[User]:
-        """Every account."""
+        """Everyone, the first one first."""
         ...
 
     def save_token(self, token: Token, token_hash: str) -> None:
@@ -120,31 +121,27 @@ class ClientStore(WorkerStore, Protocol):
         """The token, unless it is unknown or has expired."""
         ...
 
-    def tokens(self, org_id: str) -> list[Token]:
-        """The organisation's API tokens."""
+    def tokens(self, workspace_id: str) -> list[Token]:
+        """The workspace's API tokens."""
         ...
 
-    def delete_token(self, org_id: str, token_id: str) -> bool:
+    def delete_token(self, workspace_id: str, token_id: str) -> bool:
         """Revoke a token."""
-        ...
-
-    def delete_sessions(self) -> None:
-        """Sign everyone out."""
         ...
 
     def save_target(self, target: Target) -> None:
         """Create or replace."""
         ...
 
-    def targets(self, org_id: str) -> list[Target]:
+    def targets(self, workspace_id: str) -> list[Target]:
         """All targets, by name."""
         ...
 
-    def delete_target(self, org_id: str, target_id: str) -> None:
+    def delete_target(self, workspace_id: str, target_id: str) -> None:
         """Remove."""
         ...
 
-    def requests_today(self, org_id: str, target_id: str, now: datetime) -> int:
+    def requests_today(self, workspace_id: str, target_id: str, now: datetime) -> int:
         """Requests to a target in the last 24 hours."""
         ...
 
@@ -152,23 +149,25 @@ class ClientStore(WorkerStore, Protocol):
         """Create or replace."""
         ...
 
-    def packs(self, org_id: str) -> list[ClientPack]:
+    def packs(self, workspace_id: str) -> list[ClientPack]:
         """All packs, by name."""
         ...
 
-    def pack(self, org_id: str, pack_id: str) -> ClientPack:
+    def pack(self, workspace_id: str, pack_id: str) -> ClientPack:
         """Read, or raise NotFound."""
         ...
 
-    def delete_pack(self, org_id: str, pack_id: str) -> None:
+    def delete_pack(self, workspace_id: str, pack_id: str) -> None:
         """Remove a pack, its cases and versions."""
         ...
 
-    def save_cases(self, org_id: str, pack_id: str, cases: Sequence[StoredClientCase]) -> None:
+    def save_cases(
+        self, workspace_id: str, pack_id: str, cases: Sequence[StoredClientCase]
+    ) -> None:
         """Create or replace by case id, keeping the order of the pack."""
         ...
 
-    def cases(self, org_id: str, pack_id: str) -> list[StoredClientCase]:
+    def cases(self, workspace_id: str, pack_id: str) -> list[StoredClientCase]:
         """The cases of a pack, in order."""
         ...
 
@@ -176,11 +175,11 @@ class ClientStore(WorkerStore, Protocol):
         """Store a new version."""
         ...
 
-    def versions(self, org_id: str, pack_id: str) -> list[PackVersion]:
+    def versions(self, workspace_id: str, pack_id: str) -> list[PackVersion]:
         """Oldest first."""
         ...
 
-    def version_cases(self, org_id: str, pack_id: str, version: int) -> list[TestCase]:
+    def version_cases(self, workspace_id: str, pack_id: str, version: int) -> list[TestCase]:
         """The cases of a version, or raise NotFound."""
         ...
 
@@ -188,15 +187,17 @@ class ClientStore(WorkerStore, Protocol):
         """Store a new run and queue its job, together."""
         ...
 
-    def runs(self, org_id: str) -> list[Run]:
+    def runs(self, workspace_id: str) -> list[Run]:
         """Newest first."""
         ...
 
-    def job(self, org_id: str, run_id: str) -> Job:
+    def job(self, workspace_id: str, run_id: str) -> Job:
         """The job of a run."""
         ...
 
-    def change_state(self, org_id: str, run_id: str, allowed: set[JobState], job: Job) -> bool:
+    def change_state(
+        self, workspace_id: str, run_id: str, allowed: set[JobState], job: Job
+    ) -> bool:
         """Replace the job if it is in an allowed state, and take it from its worker."""
         ...
 
@@ -208,11 +209,11 @@ class ClientStore(WorkerStore, Protocol):
         """Keep an exported report."""
         ...
 
-    def reports(self, org_id: str) -> list[Report]:
+    def reports(self, workspace_id: str) -> list[Report]:
         """Newest first."""
         ...
 
-    def report(self, org_id: str, report_id: str) -> tuple[Report, str]:
+    def report(self, workspace_id: str, report_id: str) -> tuple[Report, str]:
         """A report and its content."""
         ...
 
@@ -220,15 +221,15 @@ class ClientStore(WorkerStore, Protocol):
         """Record an action."""
         ...
 
-    def audit(self, org_id: str, limit: int) -> list[AuditEvent]:
+    def audit(self, workspace_id: str, limit: int) -> list[AuditEvent]:
         """Newest first."""
         ...
 
-    def expire_answers(self, org_id: str, before: datetime, note: str) -> int:
+    def expire_answers(self, workspace_id: str, before: datetime, note: str) -> int:
         """Remove answers, traces, reasons and reports older than this; keep verdicts."""
         ...
 
-    def delete_org_data(self, org_id: str) -> Deleted:
+    def delete_workspace_data(self, workspace_id: str) -> Deleted:
         """Remove everything but the account and settings, and overwrite it on disk."""
         ...
 
@@ -236,15 +237,15 @@ class ClientStore(WorkerStore, Protocol):
 class SecretStore(Protocol):
     """Keeps target keys outside the database."""
 
-    def put(self, org_id: str, target_id: str, key: str) -> None:
+    def put(self, workspace_id: str, target_id: str, key: str) -> None:
         """Save or replace."""
         ...
 
-    def get(self, org_id: str, target_id: str) -> str | None:
+    def get(self, workspace_id: str, target_id: str) -> str | None:
         """Read, or None."""
         ...
 
-    def delete(self, org_id: str, target_id: str) -> None:
+    def delete(self, workspace_id: str, target_id: str) -> None:
         """Remove, if it is there."""
         ...
 
@@ -256,12 +257,16 @@ class Prober(Protocol):
         """Send one harmless message."""
         ...
 
+    async def ask(self, target: Target, key: str | None, question: str) -> Asked:
+        """Send one question from the playground."""
+        ...
+
 
 class CaseLibrary(Protocol):
     """Trellis' own cases, read only."""
 
     def catalogue(self) -> list[CatalogueRow]:
-        """Every task, including those with no cases yet."""
+        """The tasks a user can run cases of."""
         ...
 
     def choose(self, choices: Sequence[TrellisChoice]) -> list[TestCase]:

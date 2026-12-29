@@ -18,11 +18,11 @@ class Audit:
         """Add one event."""
         self._store.add_audit(
             AuditEvent(
-                org_id=ctx.org_id, at=self._clock.now(), actor=ctx.actor, action=action,
-                detail=detail,
+                workspace_id=ctx.workspace_id, user_id=ctx.user_id, at=self._clock.now(),
+                actor=ctx.actor, action=action, detail=detail,
             )
         )  # fmt: skip
 
     def latest(self, ctx: Context, limit: int = 200) -> list[AuditEvent]:
         """Newest first."""
-        return self._store.audit(ctx.org_id, limit)
+        return self._store.audit(ctx.workspace_id, limit)

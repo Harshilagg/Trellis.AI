@@ -9,6 +9,7 @@ from typing import Any
 
 from trellis_core.domain.enums import Verdict
 from trellis_core.domain.reports import RunReport, Stats, TargetSummary
+from trellis_core.domain.results import CaseResult
 from trellis_core.stats.scoring import BREAKDOWN_KEYS
 
 MAX_FAILURES_SHOWN = 200
@@ -58,7 +59,7 @@ def split_unanswered(report: RunReport) -> tuple[RunReport, list[tuple[str, str]
         (
             t.target,
             skipped.get(t.target)
-            or (f"all {t.overall.errors} requests failed" if t.overall.errors else "not run yet"),
+            or (f"all {t.overall.total} requests failed" if t.overall.total else "not run yet"),
         )
         for t in out
     ]
@@ -169,6 +170,21 @@ def failures(report: RunReport) -> list[FailureView]:
     ]
     rows.sort(key=lambda f: (f.target, f.case_id, f.repeat))
     return rows[:MAX_FAILURES_SHOWN]
+
+
+def not_answered(report: RunReport) -> list[CaseResult]:
+    """Results without an answer because the target was unavailable; they are not in any rate."""
+    return [r for r in report.results if r.verdict is Verdict.NOT_ANSWERED]
+
+
+def optional_missed(report: RunReport) -> list[tuple[CaseResult, str]]:
+    """(result, reason) for each optional check that was missed. It never fails a case."""
+    return [
+        (r, g.result.reason)
+        for r in report.results
+        for g in r.grades
+        if g.optional and g.result.passed is False
+    ]
 
 
 CHART_WIDTH = 720

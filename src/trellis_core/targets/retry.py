@@ -61,5 +61,7 @@ class RetryingTarget:
             return await asyncio.wait_for(self._inner.send(request), timeout=self._timeout_s)
         except TimeoutError:
             raise TargetError(
-                f"{self.name}: timed out after {self._timeout_s:.0f}s", retryable=True
+                f"{self.name}: timed out after {self._timeout_s:.0f}s",
+                retryable=True,
+                unavailable=True,
             ) from None

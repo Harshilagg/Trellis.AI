@@ -53,7 +53,7 @@ class MarkdownReporter:
         judge = f"{m.judge.model} ({m.judge.prompt_version})" if m.judge else "none"
         banner = [f"> **{m.label}**", ""] if m.label else []
         return [
-            f"# Trellis Evals report: {m.pack_name}",
+            f"# Evals report: {m.pack_name}",
             "",
             *banner,
             f"- Run: `{m.run_id}` · {m.created_at:%Y-%m-%d %H:%M UTC}",
@@ -67,14 +67,15 @@ class MarkdownReporter:
             "## Targets",
             "",
             "| Target | Pass rate | Margin of error (95% CI) | Passed | Failed | Errors "
-            "| Skipped | p50 | p95 | Cost / 1k req | Consistency |",
-            "|---|---|---|---|---|---|---|---|---|---|---|",
+            "| Skipped | Not answered | p50 | p95 | Cost / 1k req | Consistency |",
+            "|---|---|---|---|---|---|---|---|---|---|---|---|",
         ]
         for t in report.summary.targets:
             o = t.overall
             lines.append(
                 f"| {t.target} | {pct(o.pass_rate)} | {ci(o)} | {o.passed} | {o.failed} "
-                f"| {o.errors} | {o.skipped} | {ms(t.latency_p50_ms)} | {ms(t.latency_p95_ms)} "
+                f"| {o.errors} | {o.skipped} | {o.not_answered} "
+                f"| {ms(t.latency_p50_ms)} | {ms(t.latency_p95_ms)} "
                 f"| {usd(t.cost_per_1k_requests_usd)} | {pct(t.consistency)} |"
             )
         return [*lines, ""]

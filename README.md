@@ -7,7 +7,7 @@ Trellis tests AI systems with verified data. One repo, separate products on a sh
 | `trellis_core` | shared engine: runner, graders, judges, targets, cost guard, reports | |
 | `trellis_data` | source documents and datasets to verified eval cases | `trellis data …` |
 | `trellis_evals` | leaderboard and comparison runs, judge calibration | `trellis evals …` |
-| `trellis_app`, `trellis_worker`, `trellis_api` | the client product: connect an AI system, bring test cases, run, compare, export | `trellis app …` |
+| `trellis_app`, `trellis_worker`, `trellis_api`, [`frontend`](frontend) | the app: connect an AI system, bring test cases, run, compare, export | `trellis app …` |
 | `trellis_cli` | the `trellis` command | |
 
 ## Trellis Evals
@@ -52,25 +52,40 @@ reported as *skipped*. Pass `--no-judge` to skip them on purpose. Every case in
 Importers (`xstest`, `ifeval`, `squad_v2`, `prompt_injections`, `bfcl`, `tau_bench`) need
 the optional extra: `uv sync --extra importers`.
 
-## For clients: the app
+## The app
 
-An API on this computer, for testing your own AI system with your own cases or Trellis packs.
+Test your own AI system in a browser: connect it, ask it a question, run your cases, read what failed. It
+runs on your computer, for this computer only.
+
+**With Python 3.11+ ([uv](https://docs.astral.sh/uv/)) and Node.js 20.9+:**
 
 ```bash
-uv sync --extra firestore --extra app
-uv run --env-file .env trellis app serve     # API and docs at http://127.0.0.1:8600/docs
-uv run --env-file .env trellis app worker    # in a second terminal: does the runs
+uv sync --extra app
+npm --prefix frontend ci
+cp -n .env.example .env                              # optional: free model keys, to compare models
+uv run --env-file .env trellis app start             # http://127.0.0.1:3000
 ```
 
-Create the owner account with `POST /api/v1/setup`, then: add a target, test the connection, upload
-a pack, accept its cases, get an estimate, run, compare, export. Scripts and CI use an API token
-(`POST /api/v1/tokens`) in `Authorization: Bearer …`.
+**With Docker:**
 
-- [Test case format](docs/client-case-format.md) · [Trace format](docs/trace-format.md) ·
-  [What happens to client data](docs/client-data-handling.md)
-- Client data stays in `~/.trellis/app` on this computer; keys go in the system keychain.
-- Only free models are ever used, with daily limits. A run that reaches one pauses and goes on by
+```bash
+cp -n .env.example .env         # once; then set the two values below in it
+# TRELLIS_SECRET_KEY        encrypts your systems' keys: openssl rand -hex 32
+# TRELLIS_ACCESS_PASSWORD   the browser asks for it, at least 12 characters
+docker compose up --build       # http://127.0.0.1:3000
+```
+
+There is no account. **Only this computer can reach the app;** with any other address it refuses to start
+unless `TRELLIS_ACCESS_PASSWORD` is set. Evals is at `/evals`. Security, at `/security`, is coming soon. More in
+[Website and apps](docs/WEBSITE.md).
+
+- [Getting started](docs/getting-started.md) · [Connect a system](docs/connect-a-system.md) ·
+  [Test case format](docs/client-case-format.md) · [Read a score](docs/reading-a-score.md) ·
+  [Trace format](docs/trace-format.md) · [What happens to your data](docs/client-data-handling.md)
+- Your data stays in `~/.trellis/app`, and keys go in the system keychain (in Docker: an encrypted file).
+- The AI grader uses only free models, with daily limits. A run that reaches one pauses and goes on by
   itself the next day.
+- Everything is also in the API, at `http://127.0.0.1:8600/docs`. Scripts and CI use a token from Settings.
 
 ## Test packs
 
@@ -113,7 +128,7 @@ uv run mypy              # strict, on every package
 Docs: [Architecture](docs/architecture.md) · [Adding a grader](docs/ADDING_A_GRADER.md) ·
 [Adding a target](docs/ADDING_A_TARGET.md) · [Decisions](docs/DECISIONS.md) · [Contributing](CONTRIBUTING.md)
 
-## Website
+## Licence
 
-The marketing site is a Next.js static export in [`frontend/`](frontend), rebuilt pixel for
-pixel from [`design/reference.html`](design/reference.html). See [Website](docs/WEBSITE.md).
+The code is under the [Apache License 2.0](LICENSE). The cases in [`packs/`](packs) have no licence yet: some
+quote official texts whose terms for reuse haven't been checked.

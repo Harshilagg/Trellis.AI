@@ -1,6 +1,6 @@
 """The client store in one SQLite file, readable only by the user who runs Trellis.
 
-Every query names the organisation. `secure_delete` overwrites deleted rows, and the default
+Every query names the workspace. `secure_delete` overwrites deleted rows, and the default
 rollback journal is removed after each change, so deleted answers don't stay behind in the folder.
 """
 
@@ -10,7 +10,7 @@ import json
 import os
 import sqlite3
 from collections.abc import Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, TypeVar
@@ -25,65 +25,102 @@ from trellis_app.domain.models import (
     Deleted,
     Job,
     JobState,
-    Org,
     PackVersion,
     Report,
     Run,
     Target,
     Token,
     User,
+    Workspace,
 )
 from trellis_app.domain.redaction import blank_answers, redact_result
 from trellis_core.domain.cases import TestCase, TestPack
+from trellis_core.domain.errors import ConfigError
 from trellis_core.domain.reports import RunManifest
 from trellis_core.domain.results import CaseResult
 
 DAY = timedelta(hours=24)
 M = TypeVar("M", bound=BaseModel)
 
+VERSION = 1  # of the tables; kept in the file as PRAGMA user_version
+BEFORE = "client.before-v1.sqlite"  # the file as it was before the tables changed
+
 SCHEMA = """
-CREATE TABLE IF NOT EXISTS orgs (id TEXT PRIMARY KEY, body TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, org_id TEXT NOT NULL, body TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS workspaces (id TEXT PRIMARY KEY, body TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, body TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS tokens (
-  hash TEXT PRIMARY KEY, id TEXT NOT NULL, org_id TEXT NOT NULL, kind TEXT NOT NULL,
-  expires_at TEXT, body TEXT NOT NULL);
+  hash TEXT PRIMARY KEY, id TEXT NOT NULL, workspace_id TEXT NOT NULL, user_id TEXT NOT NULL,
+  kind TEXT NOT NULL, expires_at TEXT, body TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS targets (
-  id TEXT PRIMARY KEY, org_id TEXT NOT NULL, name TEXT NOT NULL, body TEXT NOT NULL,
-  UNIQUE (org_id, name));
+  id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, user_id TEXT NOT NULL, name TEXT NOT NULL,
+  body TEXT NOT NULL, UNIQUE (workspace_id, name));
 CREATE TABLE IF NOT EXISTS target_requests (
-  target_id TEXT NOT NULL REFERENCES targets(id) ON DELETE CASCADE, org_id TEXT NOT NULL,
-  at TEXT NOT NULL);
+  target_id TEXT NOT NULL REFERENCES targets(id) ON DELETE CASCADE, workspace_id TEXT NOT NULL,
+  user_id TEXT NOT NULL, at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS target_requests_at ON target_requests (target_id, at);
 CREATE TABLE IF NOT EXISTS packs (
-  id TEXT PRIMARY KEY, org_id TEXT NOT NULL, name TEXT NOT NULL, body TEXT NOT NULL,
-  UNIQUE (org_id, name));
+  id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, user_id TEXT NOT NULL, name TEXT NOT NULL,
+  body TEXT NOT NULL, UNIQUE (workspace_id, name));
 CREATE TABLE IF NOT EXISTS cases (
-  pack_id TEXT NOT NULL REFERENCES packs(id) ON DELETE CASCADE, org_id TEXT NOT NULL,
-  case_id TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (pack_id, case_id));
+  pack_id TEXT NOT NULL REFERENCES packs(id) ON DELETE CASCADE, workspace_id TEXT NOT NULL,
+  user_id TEXT NOT NULL, case_id TEXT NOT NULL, body TEXT NOT NULL,
+  PRIMARY KEY (pack_id, case_id));
 CREATE TABLE IF NOT EXISTS pack_versions (
-  pack_id TEXT NOT NULL REFERENCES packs(id) ON DELETE CASCADE, org_id TEXT NOT NULL,
-  version INTEGER NOT NULL, body TEXT NOT NULL, cases TEXT NOT NULL,
+  pack_id TEXT NOT NULL REFERENCES packs(id) ON DELETE CASCADE, workspace_id TEXT NOT NULL,
+  user_id TEXT NOT NULL, version INTEGER NOT NULL, body TEXT NOT NULL, cases TEXT NOT NULL,
   PRIMARY KEY (pack_id, version));
 CREATE TABLE IF NOT EXISTS runs (
-  id TEXT PRIMARY KEY, org_id TEXT NOT NULL, created_at TEXT NOT NULL, body TEXT NOT NULL,
-  cases TEXT NOT NULL, manifest TEXT);
+  id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, user_id TEXT NOT NULL,
+  created_at TEXT NOT NULL, body TEXT NOT NULL, cases TEXT NOT NULL, manifest TEXT);
 CREATE TABLE IF NOT EXISTS results (
-  run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE, org_id TEXT NOT NULL,
-  case_id TEXT NOT NULL, subject TEXT NOT NULL, repeat INTEGER NOT NULL, at TEXT NOT NULL,
-  expired INTEGER NOT NULL DEFAULT 0, body TEXT NOT NULL,
+  run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE, workspace_id TEXT NOT NULL,
+  user_id TEXT NOT NULL, case_id TEXT NOT NULL, subject TEXT NOT NULL, repeat INTEGER NOT NULL,
+  at TEXT NOT NULL, expired INTEGER NOT NULL DEFAULT 0, body TEXT NOT NULL,
   PRIMARY KEY (run_id, case_id, subject, repeat));
 CREATE TABLE IF NOT EXISTS jobs (
-  run_id TEXT PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE, org_id TEXT NOT NULL,
-  state TEXT NOT NULL, resume_at TEXT, created_at TEXT NOT NULL, worker TEXT, beat TEXT,
-  body TEXT NOT NULL);
+  run_id TEXT PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE, workspace_id TEXT NOT NULL,
+  user_id TEXT NOT NULL, state TEXT NOT NULL, resume_at TEXT, created_at TEXT NOT NULL,
+  worker TEXT, beat TEXT, body TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS workers (id TEXT PRIMARY KEY, seen_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS reports (
-  id TEXT PRIMARY KEY, org_id TEXT NOT NULL,
+  id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, user_id TEXT NOT NULL,
   run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
   created_at TEXT NOT NULL, body TEXT NOT NULL, content TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS audit (
-  n INTEGER PRIMARY KEY AUTOINCREMENT, org_id TEXT NOT NULL, body TEXT NOT NULL);
+  n INTEGER PRIMARY KEY AUTOINCREMENT, workspace_id TEXT NOT NULL, user_id TEXT NOT NULL,
+  body TEXT NOT NULL);
 """
+
+# Tables that had org_id, and whether their body repeats it.
+OLD_TABLES = {
+    "tokens": True, "targets": True, "target_requests": False, "packs": True, "cases": False,
+    "pack_versions": True, "runs": True, "results": False, "jobs": True, "reports": True,
+    "audit": True,
+}  # fmt: skip
+
+
+def _upgrade(db: sqlite3.Connection) -> None:
+    """From the tables with organisations and passwords to workspaces and users."""
+    db.execute("ALTER TABLE orgs RENAME TO workspaces")
+    db.execute("ALTER TABLE users RENAME COLUMN org_id TO workspace_id")
+    db.execute(
+        "UPDATE users SET body = json_set(json_remove(body, '$.org_id', '$.password_hash'), "
+        "'$.workspace_id', workspace_id)"
+    )
+    db.execute("DELETE FROM tokens WHERE kind = 'session'")
+    for table, in_body in OLD_TABLES.items():
+        db.execute(f"ALTER TABLE {table} RENAME COLUMN org_id TO workspace_id")
+        db.execute(f"ALTER TABLE {table} ADD COLUMN user_id TEXT NOT NULL DEFAULT ''")
+        db.execute(
+            f"UPDATE {table} SET user_id = COALESCE((SELECT id FROM users "
+            f"WHERE users.workspace_id = {table}.workspace_id ORDER BY rowid LIMIT 1), '')"
+        )
+        if in_body:
+            db.execute(
+                f"UPDATE {table} SET body = json_set(json_remove(body, '$.org_id'), "
+                "'$.workspace_id', workspace_id, '$.user_id', user_id)"
+            )
 
 
 def _t(when: datetime | None) -> str | None:
@@ -102,11 +139,31 @@ class SqliteClientStore:
         folder.mkdir(parents=True, exist_ok=True, mode=0o700)
         os.chmod(folder, 0o700)
         self._path = folder / "client.sqlite"
+        self._before = folder / BEFORE
         self._path.touch(mode=0o600)
         os.chmod(self._path, 0o600)
-        with self._tx() as db:
+        with self._tx() as db:  # the API and the worker may start together: one of them upgrades
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+            if version > VERSION:
+                raise ConfigError("this data was written by a newer version; update the app first")
+            if (
+                version == 0
+                and db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'orgs'"
+                ).fetchone()
+            ):
+                self._keep_copy()
+                _upgrade(db)
             for statement in SCHEMA.split(";"):
                 db.execute(statement)
+            db.execute(f"PRAGMA user_version = {VERSION}")
+
+    def _keep_copy(self) -> None:
+        """The file as it is now. Retention and "delete all data" remove it too."""
+        self._before.unlink(missing_ok=True)
+        self._before.touch(mode=0o600)
+        with self._open() as now, closing(sqlite3.connect(self._before)) as copy:
+            now.backup(copy)
 
     @contextmanager
     def _open(self) -> Iterator[sqlite3.Connection]:
@@ -146,40 +203,50 @@ class SqliteClientStore:
 
     # ------------------------------------------------------------ accounts
 
-    def save_org(self, org: Org) -> None:
+    def save_workspace(self, workspace: Workspace) -> None:
         """See the port."""
         with self._tx() as db:
-            db.execute("INSERT OR REPLACE INTO orgs VALUES (?, ?)", (org.id, org.model_dump_json()))
+            db.execute(
+                "INSERT OR REPLACE INTO workspaces VALUES (?, ?)",
+                (workspace.id, workspace.model_dump_json()),
+            )
 
-    def org(self, org_id: str) -> Org:
+    def workspace(self, workspace_id: str) -> Workspace:
         """See the port."""
-        return self._one(Org, "organisation", "SELECT body FROM orgs WHERE id = ?", org_id)
+        return self._one(
+            Workspace, "workspace", "SELECT body FROM workspaces WHERE id = ?", workspace_id
+        )
 
-    def allowed_providers(self, org_id: str) -> frozenset[str]:
+    def allowed_providers(self, workspace_id: str) -> frozenset[str]:
         """See the port."""
-        return self.org(org_id).settings.allowed_providers
+        return self.workspace(workspace_id).settings.allowed_providers
 
-    def orgs(self) -> list[Org]:
+    def workspaces(self) -> list[Workspace]:
         """See the port."""
-        return self._bodies(Org, "SELECT body FROM orgs ORDER BY id")
+        return self._bodies(Workspace, "SELECT body FROM workspaces ORDER BY id")
 
-    def save_user(self, user: User) -> None:
+    def first_start(self, workspace: Workspace, user: User) -> None:
         """See the port."""
         with self._tx() as db:
-            row = (user.id, user.org_id, user.model_dump_json())
-            db.execute("INSERT OR REPLACE INTO users VALUES (?, ?, ?)", row)
+            if db.execute("SELECT 1 FROM users").fetchone():
+                return
+            space = (workspace.id, workspace.model_dump_json())
+            db.execute("INSERT INTO workspaces VALUES (?, ?)", space)
+            person = (user.id, workspace.id, user.model_dump_json())
+            db.execute("INSERT INTO users VALUES (?, ?, ?)", person)
 
     def users(self) -> list[User]:
         """See the port."""
-        return self._bodies(User, "SELECT body FROM users ORDER BY id")
+        return self._bodies(User, "SELECT body FROM users ORDER BY rowid")
 
     def save_token(self, token: Token, token_hash: str) -> None:
         """See the port."""
         with self._tx() as db:
             db.execute(
-                "INSERT INTO tokens VALUES (?, ?, ?, ?, ?, ?)",
-                (token_hash, token.id, token.org_id, token.kind, _t(token.expires_at),
-                 token.model_dump_json()),
+                "INSERT INTO tokens (hash, id, workspace_id, user_id, kind, expires_at, body) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (token_hash, token.id, token.workspace_id, token.user_id, token.kind,
+                 _t(token.expires_at), token.model_dump_json()),
             )  # fmt: skip
 
     def token(self, token_hash: str, now: datetime) -> Token | None:
@@ -192,72 +259,81 @@ class SqliteClientStore:
         )
         return found[0] if found else None
 
-    def tokens(self, org_id: str) -> list[Token]:
+    def tokens(self, workspace_id: str) -> list[Token]:
         """See the port."""
-        sql = "SELECT body FROM tokens WHERE org_id = ? AND kind = 'api' ORDER BY rowid"
-        return self._bodies(Token, sql, org_id)
+        sql = "SELECT body FROM tokens WHERE workspace_id = ? AND kind = 'api' ORDER BY rowid"
+        return self._bodies(Token, sql, workspace_id)
 
-    def delete_token(self, org_id: str, token_id: str) -> bool:
+    def delete_token(self, workspace_id: str, token_id: str) -> bool:
         """See the port."""
         with self._tx() as db:
-            sql = "DELETE FROM tokens WHERE org_id = ? AND id = ?"
-            return db.execute(sql, (org_id, token_id)).rowcount > 0
-
-    def delete_sessions(self) -> None:
-        """See the port."""
-        with self._tx() as db:
-            db.execute("DELETE FROM tokens WHERE kind = 'session'")
+            sql = "DELETE FROM tokens WHERE workspace_id = ? AND id = ?"
+            return db.execute(sql, (workspace_id, token_id)).rowcount > 0
 
     # ------------------------------------------------------------ targets
 
     def save_target(self, target: Target) -> None:
         """See the port."""
-        row = (target.id, target.org_id, target.name, target.model_dump_json())
+        row = (target.id, target.workspace_id, target.user_id, target.name,
+               target.model_dump_json())  # fmt: skip
         try:
             with self._tx() as db:
                 db.execute(
-                    "INSERT INTO targets VALUES (?, ?, ?, ?) "
+                    "INSERT INTO targets (id, workspace_id, user_id, name, body) "
+                    "VALUES (?, ?, ?, ?, ?) "
                     "ON CONFLICT (id) DO UPDATE SET name = excluded.name, body = excluded.body "
-                    "WHERE org_id = excluded.org_id",
+                    "WHERE workspace_id = excluded.workspace_id",
                     row,
                 )
         except sqlite3.IntegrityError:
             raise Conflict(f"there is already a target called {target.name!r}") from None
 
-    def target(self, org_id: str, target_id: str) -> Target:
+    def target(self, workspace_id: str, target_id: str) -> Target:
         """See the port."""
-        sql = "SELECT body FROM targets WHERE org_id = ? AND id = ?"
-        return self._one(Target, "target", sql, org_id, target_id)
+        sql = "SELECT body FROM targets WHERE workspace_id = ? AND id = ?"
+        return self._one(Target, "target", sql, workspace_id, target_id)
 
-    def targets(self, org_id: str) -> list[Target]:
+    def targets(self, workspace_id: str) -> list[Target]:
         """See the port."""
         return self._bodies(
-            Target, "SELECT body FROM targets WHERE org_id = ? ORDER BY name", org_id
+            Target, "SELECT body FROM targets WHERE workspace_id = ? ORDER BY name", workspace_id
         )
 
-    def delete_target(self, org_id: str, target_id: str) -> None:
+    def delete_target(self, workspace_id: str, target_id: str) -> None:
         """See the port."""
         with self._tx() as db:
-            db.execute("DELETE FROM targets WHERE org_id = ? AND id = ?", (org_id, target_id))
+            db.execute(
+                "DELETE FROM targets WHERE workspace_id = ? AND id = ?", (workspace_id, target_id)
+            )
 
     def count_request(
-        self, org_id: str, target_id: str, now: datetime, cap: int
+        self, workspace_id: str, target_id: str, now: datetime, cap: int
     ) -> datetime | None:
         """See the port."""
         with self._tx() as db:
             db.execute("DELETE FROM target_requests WHERE at <= ?", (_t(now - DAY),))
-            sql = "SELECT at FROM target_requests WHERE org_id = ? AND target_id = ? ORDER BY at"
-            times = [r["at"] for r in db.execute(sql, (org_id, target_id))]
+            sql = (
+                "SELECT at FROM target_requests WHERE workspace_id = ? AND target_id = ? "
+                "ORDER BY at"
+            )
+            times = [r["at"] for r in db.execute(sql, (workspace_id, target_id))]
             if len(times) >= cap:
                 return datetime.fromisoformat(times[len(times) - cap]) + DAY
-            row = (target_id, org_id, _t(now))
-            db.execute("INSERT INTO target_requests VALUES (?, ?, ?)", row)
+            db.execute(
+                "INSERT INTO target_requests (target_id, workspace_id, user_id, at) "
+                "SELECT id, workspace_id, user_id, ? FROM targets "
+                "WHERE workspace_id = ? AND id = ?",
+                (_t(now), workspace_id, target_id),
+            )
         return None
 
-    def requests_today(self, org_id: str, target_id: str, now: datetime) -> int:
+    def requests_today(self, workspace_id: str, target_id: str, now: datetime) -> int:
         """See the port."""
-        sql = "SELECT COUNT(*) FROM target_requests WHERE org_id = ? AND target_id = ? AND at > ?"
-        return int(self._all(sql, org_id, target_id, _t(now - DAY))[0][0])
+        sql = (
+            "SELECT COUNT(*) FROM target_requests "
+            "WHERE workspace_id = ? AND target_id = ? AND at > ?"
+        )
+        return int(self._all(sql, workspace_id, target_id, _t(now - DAY))[0][0])
 
     # ------------------------------------------------------------ packs
 
@@ -265,63 +341,79 @@ class SqliteClientStore:
         """See the port."""
         try:
             with self._tx() as db:
-                row = (pack.id, pack.org_id, pack.name, pack.model_dump_json())
-                db.execute("INSERT INTO packs VALUES (?, ?, ?, ?)", row)
+                db.execute(
+                    "INSERT INTO packs (id, workspace_id, user_id, name, body) "
+                    "VALUES (?, ?, ?, ?, ?)",
+                    (pack.id, pack.workspace_id, pack.user_id, pack.name, pack.model_dump_json()),
+                )
         except sqlite3.IntegrityError:
             raise Conflict(f"there is already a pack called {pack.name!r}") from None
 
-    def packs(self, org_id: str) -> list[ClientPack]:
+    def packs(self, workspace_id: str) -> list[ClientPack]:
         """See the port."""
         return self._bodies(
-            ClientPack, "SELECT body FROM packs WHERE org_id = ? ORDER BY name", org_id
+            ClientPack, "SELECT body FROM packs WHERE workspace_id = ? ORDER BY name", workspace_id
         )
 
-    def pack(self, org_id: str, pack_id: str) -> ClientPack:
+    def pack(self, workspace_id: str, pack_id: str) -> ClientPack:
         """See the port."""
-        sql = "SELECT body FROM packs WHERE org_id = ? AND id = ?"
-        return self._one(ClientPack, "pack", sql, org_id, pack_id)
+        sql = "SELECT body FROM packs WHERE workspace_id = ? AND id = ?"
+        return self._one(ClientPack, "pack", sql, workspace_id, pack_id)
 
-    def delete_pack(self, org_id: str, pack_id: str) -> None:
+    def delete_pack(self, workspace_id: str, pack_id: str) -> None:
         """See the port."""
         with self._tx() as db:
-            db.execute("DELETE FROM packs WHERE org_id = ? AND id = ?", (org_id, pack_id))
-
-    def save_cases(self, org_id: str, pack_id: str, cases: Sequence[StoredClientCase]) -> None:
-        """See the port."""
-        self.pack(org_id, pack_id)
-        with self._tx() as db:
-            db.executemany(
-                "INSERT INTO cases VALUES (?, ?, ?, ?) "
-                "ON CONFLICT (pack_id, case_id) DO UPDATE SET body = excluded.body",
-                [(pack_id, org_id, c.case.id, c.model_dump_json()) for c in cases],
+            db.execute(
+                "DELETE FROM packs WHERE workspace_id = ? AND id = ?", (workspace_id, pack_id)
             )
 
-    def cases(self, org_id: str, pack_id: str) -> list[StoredClientCase]:
+    def save_cases(
+        self, workspace_id: str, pack_id: str, cases: Sequence[StoredClientCase]
+    ) -> None:
         """See the port."""
-        self.pack(org_id, pack_id)
-        sql = "SELECT body FROM cases WHERE org_id = ? AND pack_id = ? ORDER BY rowid"
-        return self._bodies(StoredClientCase, sql, org_id, pack_id)
+        owner = self.pack(workspace_id, pack_id).user_id
+        with self._tx() as db:
+            db.executemany(
+                "INSERT INTO cases (pack_id, workspace_id, user_id, case_id, body) "
+                "VALUES (?, ?, ?, ?, ?) "
+                "ON CONFLICT (pack_id, case_id) DO UPDATE SET body = excluded.body",
+                [(pack_id, workspace_id, owner, c.case.id, c.model_dump_json()) for c in cases],
+            )
+
+    def cases(self, workspace_id: str, pack_id: str) -> list[StoredClientCase]:
+        """See the port."""
+        self.pack(workspace_id, pack_id)
+        sql = "SELECT body FROM cases WHERE workspace_id = ? AND pack_id = ? ORDER BY rowid"
+        return self._bodies(StoredClientCase, sql, workspace_id, pack_id)
 
     def save_version(self, version: PackVersion, cases: Sequence[TestCase]) -> None:
         """See the port."""
-        row = (version.pack_id, version.org_id, version.version, version.model_dump_json(),
-               _cases_json(cases))  # fmt: skip
+        row = (version.pack_id, version.workspace_id, version.user_id, version.version,
+               version.model_dump_json(), _cases_json(cases))  # fmt: skip
         try:
             with self._tx() as db:
-                db.execute("INSERT INTO pack_versions VALUES (?, ?, ?, ?, ?)", row)
+                db.execute(
+                    "INSERT INTO pack_versions "
+                    "(pack_id, workspace_id, user_id, version, body, cases) VALUES (?,?,?,?,?,?)",
+                    row,
+                )
         except sqlite3.IntegrityError:
             raise Conflict("the pack changed at the same moment; try again") from None
 
-    def versions(self, org_id: str, pack_id: str) -> list[PackVersion]:
+    def versions(self, workspace_id: str, pack_id: str) -> list[PackVersion]:
         """See the port."""
-        self.pack(org_id, pack_id)
-        sql = "SELECT body FROM pack_versions WHERE org_id = ? AND pack_id = ? ORDER BY version"
-        return self._bodies(PackVersion, sql, org_id, pack_id)
+        self.pack(workspace_id, pack_id)
+        sql = (
+            "SELECT body FROM pack_versions WHERE workspace_id = ? AND pack_id = ? ORDER BY version"
+        )
+        return self._bodies(PackVersion, sql, workspace_id, pack_id)
 
-    def version_cases(self, org_id: str, pack_id: str, version: int) -> list[TestCase]:
+    def version_cases(self, workspace_id: str, pack_id: str, version: int) -> list[TestCase]:
         """See the port."""
-        sql = "SELECT cases FROM pack_versions WHERE org_id = ? AND pack_id = ? AND version = ?"
-        rows = self._all(sql, org_id, pack_id, version)
+        sql = (
+            "SELECT cases FROM pack_versions WHERE workspace_id = ? AND pack_id = ? AND version = ?"
+        )
+        rows = self._all(sql, workspace_id, pack_id, version)
         if not rows:
             raise NotFound(f"the pack has no version {version}")
         return [TestCase.model_validate(c) for c in json.loads(rows[0]["cases"])]
@@ -331,87 +423,107 @@ class SqliteClientStore:
     def save_run(self, run: Run, cases: TestPack, job: Job) -> None:
         """See the port."""
         with self._tx() as db:
-            row = (run.id, run.org_id, _t(run.created_at), run.model_dump_json(),
-                   _cases_json(cases.cases))  # fmt: skip
-            db.execute("INSERT INTO runs VALUES (?, ?, ?, ?, ?, NULL)", row)
+            row = (run.id, run.workspace_id, run.user_id, _t(run.created_at),
+                   run.model_dump_json(), _cases_json(cases.cases))  # fmt: skip
             db.execute(
-                "INSERT INTO jobs VALUES (?, ?, ?, ?, ?, NULL, NULL, ?)",
-                (run.id, run.org_id, job.state, None, _t(job.created_at), job.model_dump_json()),
+                "INSERT INTO runs (id, workspace_id, user_id, created_at, body, cases) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                row,
+            )
+            queued = (run.id, run.workspace_id, job.user_id, job.state, _t(job.created_at),
+                   job.model_dump_json())  # fmt: skip
+            db.execute(
+                "INSERT INTO jobs (run_id, workspace_id, user_id, state, created_at, body) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                queued,
             )
 
-    def run(self, org_id: str, run_id: str) -> Run:
+    def run(self, workspace_id: str, run_id: str) -> Run:
         """See the port."""
         return self._one(
-            Run, "run", "SELECT body FROM runs WHERE org_id = ? AND id = ?", org_id, run_id
+            Run,
+            "run",
+            "SELECT body FROM runs WHERE workspace_id = ? AND id = ?",
+            workspace_id,
+            run_id,
         )
 
-    def runs(self, org_id: str) -> list[Run]:
+    def runs(self, workspace_id: str) -> list[Run]:
         """See the port."""
-        sql = "SELECT body FROM runs WHERE org_id = ? ORDER BY created_at DESC, id"
-        return self._bodies(Run, sql, org_id)
+        sql = "SELECT body FROM runs WHERE workspace_id = ? ORDER BY created_at DESC, id"
+        return self._bodies(Run, sql, workspace_id)
 
-    def run_cases(self, org_id: str, run_id: str) -> TestPack:
+    def run_cases(self, workspace_id: str, run_id: str) -> TestPack:
         """See the port."""
-        run = self.run(org_id, run_id)
-        rows = self._all("SELECT cases FROM runs WHERE org_id = ? AND id = ?", org_id, run_id)
+        run = self.run(workspace_id, run_id)
+        rows = self._all(
+            "SELECT cases FROM runs WHERE workspace_id = ? AND id = ?", workspace_id, run_id
+        )
         cases = [TestCase.model_validate(c) for c in json.loads(rows[0]["cases"])]
         return TestPack(name=run.pack_name, cases=cases)
 
-    def save_manifest(self, org_id: str, manifest: RunManifest) -> None:
+    def save_manifest(self, workspace_id: str, manifest: RunManifest) -> None:
         """See the port."""
         with self._tx() as db:
             db.execute(
-                "UPDATE runs SET manifest = ? WHERE org_id = ? AND id = ?",
-                (manifest.model_dump_json(), org_id, manifest.run_id),
+                "UPDATE runs SET manifest = ? WHERE workspace_id = ? AND id = ?",
+                (manifest.model_dump_json(), workspace_id, manifest.run_id),
             )
 
-    def manifest(self, org_id: str, run_id: str) -> RunManifest | None:
+    def manifest(self, workspace_id: str, run_id: str) -> RunManifest | None:
         """See the port."""
-        rows = self._all("SELECT manifest FROM runs WHERE org_id = ? AND id = ?", org_id, run_id)
+        rows = self._all(
+            "SELECT manifest FROM runs WHERE workspace_id = ? AND id = ?", workspace_id, run_id
+        )
         if not rows:
             raise NotFound("no such run")
         return RunManifest.model_validate_json(rows[0][0]) if rows[0][0] else None
 
-    def save_result(self, org_id: str, run_id: str, result: CaseResult) -> None:
+    def save_result(self, workspace_id: str, run_id: str, result: CaseResult) -> None:
         """See the port. Anything that looks like a key is removed first."""
         clean = redact_result(result)
-        row = (run_id, org_id, clean.case_id, clean.target, clean.repeat, _t(clean.started_at),
-               clean.model_dump_json())  # fmt: skip
-        try:
-            with self._tx() as db:
-                db.execute(
-                    "INSERT OR REPLACE INTO results "
-                    "(run_id, org_id, case_id, subject, repeat, at, body) VALUES (?,?,?,?,?,?,?)",
-                    row,
-                )
-        except sqlite3.IntegrityError:  # deleted while the answer was on its way
-            raise NotFound("the run was deleted") from None
+        row = (clean.case_id, clean.target, clean.repeat, _t(clean.started_at),
+               clean.model_dump_json(), workspace_id, run_id)  # fmt: skip
+        with self._tx() as db:
+            saved = db.execute(
+                "INSERT OR REPLACE INTO results "
+                "(run_id, workspace_id, user_id, case_id, subject, repeat, at, body) "
+                "SELECT id, workspace_id, user_id, ?, ?, ?, ?, ? FROM runs "
+                "WHERE workspace_id = ? AND id = ?",
+                row,
+            ).rowcount
+        if not saved:  # deleted while the answer was on its way
+            raise NotFound("the run was deleted")
 
-    def results(self, org_id: str, run_id: str) -> list[CaseResult]:
+    def results(self, workspace_id: str, run_id: str) -> list[CaseResult]:
         """See the port."""
-        self.run(org_id, run_id)
+        self.run(workspace_id, run_id)
         sql = (
-            "SELECT body FROM results WHERE org_id = ? AND run_id = ? "
+            "SELECT body FROM results WHERE workspace_id = ? AND run_id = ? "
             "ORDER BY subject, case_id, repeat"
         )
-        return self._bodies(CaseResult, sql, org_id, run_id)
+        return self._bodies(CaseResult, sql, workspace_id, run_id)
 
     # ------------------------------------------------------------ jobs
 
-    def job(self, org_id: str, run_id: str) -> Job:
+    def job(self, workspace_id: str, run_id: str) -> Job:
         """See the port."""
         return self._one(
-            Job, "run", "SELECT body FROM jobs WHERE org_id = ? AND run_id = ?", org_id, run_id
+            Job,
+            "run",
+            "SELECT body FROM jobs WHERE workspace_id = ? AND run_id = ?",
+            workspace_id,
+            run_id,
         )
 
     def claim_job(self, worker: str, now: datetime, stale_before: datetime) -> Job | None:
-        """See the port. An organisation with a live running job gets no second one."""
+        """See the port. A workspace with a live running job gets no second one."""
         with self._tx() as db:
             row = db.execute(
                 "SELECT body FROM jobs AS j WHERE ("
                 "  state = 'queued' OR (state = 'paused_for_quota' AND resume_at <= :now)"
                 "  OR (state = 'running' AND (beat IS NULL OR beat < :stale))"
-                ") AND NOT EXISTS (SELECT 1 FROM jobs AS o WHERE o.org_id = j.org_id"
+                ") AND NOT EXISTS (SELECT 1 FROM jobs AS o WHERE o.workspace_id = j.workspace_id"
                 "  AND o.state = 'running' AND o.beat >= :stale)"
                 " ORDER BY created_at LIMIT 1",
                 {"now": _t(now), "stale": _t(stale_before)},
@@ -456,15 +568,17 @@ class SqliteClientStore:
                 > 0
             )
 
-    def change_state(self, org_id: str, run_id: str, allowed: set[JobState], job: Job) -> bool:
+    def change_state(
+        self, workspace_id: str, run_id: str, allowed: set[JobState], job: Job
+    ) -> bool:
         """See the port."""
         marks = ",".join("?" * len(allowed))
         with self._tx() as db:
             return (
                 db.execute(
                     "UPDATE jobs SET state = ?, resume_at = ?, worker = NULL, body = ? "
-                    f"WHERE org_id = ? AND run_id = ? AND state IN ({marks})",
-                    (job.state, _t(job.resume_at), job.model_dump_json(), org_id, run_id,
+                    f"WHERE workspace_id = ? AND run_id = ? AND state IN ({marks})",
+                    (job.state, _t(job.resume_at), job.model_dump_json(), workspace_id, run_id,
                      *sorted(allowed)),
                 ).rowcount
                 > 0
@@ -476,20 +590,22 @@ class SqliteClientStore:
         """See the port."""
         with self._tx() as db:
             db.execute(
-                "INSERT INTO reports VALUES (?, ?, ?, ?, ?, ?)",
-                (report.id, report.org_id, report.run_id, _t(report.created_at),
-                 report.model_dump_json(), content),
+                "INSERT INTO reports "
+                "(id, workspace_id, user_id, run_id, created_at, body, content) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (report.id, report.workspace_id, report.user_id, report.run_id,
+                 _t(report.created_at), report.model_dump_json(), content),
             )  # fmt: skip
 
-    def reports(self, org_id: str) -> list[Report]:
+    def reports(self, workspace_id: str) -> list[Report]:
         """See the port."""
-        sql = "SELECT body FROM reports WHERE org_id = ? ORDER BY created_at DESC, id"
-        return self._bodies(Report, sql, org_id)
+        sql = "SELECT body FROM reports WHERE workspace_id = ? ORDER BY created_at DESC, id"
+        return self._bodies(Report, sql, workspace_id)
 
-    def report(self, org_id: str, report_id: str) -> tuple[Report, str]:
+    def report(self, workspace_id: str, report_id: str) -> tuple[Report, str]:
         """See the port."""
-        sql = "SELECT body, content FROM reports WHERE org_id = ? AND id = ?"
-        rows = self._all(sql, org_id, report_id)
+        sql = "SELECT body, content FROM reports WHERE workspace_id = ? AND id = ?"
+        rows = self._all(sql, workspace_id, report_id)
         if not rows:
             raise NotFound("no such report")
         return Report.model_validate_json(rows[0]["body"]), rows[0]["content"]
@@ -497,23 +613,25 @@ class SqliteClientStore:
     def add_audit(self, event: AuditEvent) -> None:
         """See the port."""
         with self._tx() as db:
-            row = (event.org_id, event.model_dump_json())
-            db.execute("INSERT INTO audit (org_id, body) VALUES (?, ?)", row)
+            row = (event.workspace_id, event.user_id, event.model_dump_json())
+            db.execute("INSERT INTO audit (workspace_id, user_id, body) VALUES (?, ?, ?)", row)
 
-    def audit(self, org_id: str, limit: int) -> list[AuditEvent]:
+    def audit(self, workspace_id: str, limit: int) -> list[AuditEvent]:
         """See the port."""
-        sql = "SELECT body FROM audit WHERE org_id = ? ORDER BY n DESC LIMIT ?"
-        return self._bodies(AuditEvent, sql, org_id, limit)
+        sql = "SELECT body FROM audit WHERE workspace_id = ? ORDER BY n DESC LIMIT ?"
+        return self._bodies(AuditEvent, sql, workspace_id, limit)
 
     # ------------------------------------------------------------ deletion
 
-    def expire_answers(self, org_id: str, before: datetime, note: str) -> int:
+    def expire_answers(self, workspace_id: str, before: datetime, note: str) -> int:
         """See the port."""
+        if self._before.exists() and self._before.stat().st_mtime < before.timestamp():
+            self._before.unlink(missing_ok=True)
         with self._tx() as db:
             rows = db.execute(
                 "SELECT rowid, run_id, body FROM results "
-                "WHERE org_id = ? AND at < ? AND expired = 0",
-                (org_id, _t(before)),
+                "WHERE workspace_id = ? AND at < ? AND expired = 0",
+                (workspace_id, _t(before)),
             ).fetchall()
             for row in rows:
                 blank = blank_answers(CaseResult.model_validate_json(row["body"]), note)
@@ -521,15 +639,15 @@ class SqliteClientStore:
                     "UPDATE results SET body = ?, expired = 1 WHERE rowid = ?",
                     (blank.model_dump_json(), row["rowid"]),
                 )
-            sql = "DELETE FROM reports WHERE org_id = ? AND created_at < ?"
-            gone = db.execute(sql, (org_id, _t(before))).rowcount
+            sql = "DELETE FROM reports WHERE workspace_id = ? AND created_at < ?"
+            gone = db.execute(sql, (workspace_id, _t(before))).rowcount
             for run_id in {r["run_id"] for r in rows}:  # newer reports can quote these answers
                 db.execute("DELETE FROM reports WHERE run_id = ?", (run_id,))
         if rows or gone:
             self._compact()
         return len(rows)
 
-    def delete_org_data(self, org_id: str) -> Deleted:
+    def delete_workspace_data(self, workspace_id: str) -> Deleted:
         """See the port."""
         tables = {
             "answers": "results", "reports": "reports", "runs": "runs", "cases": "cases",
@@ -538,12 +656,13 @@ class SqliteClientStore:
         with self._tx() as db:
             counts = {
                 name: db.execute(
-                    f"SELECT COUNT(*) FROM {table} WHERE org_id = ?", (org_id,)
+                    f"SELECT COUNT(*) FROM {table} WHERE workspace_id = ?", (workspace_id,)
                 ).fetchone()[0]
                 for name, table in tables.items()
             }
             for table in (*tables.values(), "jobs", "pack_versions", "target_requests", "audit"):
-                db.execute(f"DELETE FROM {table} WHERE org_id = ?", (org_id,))
+                db.execute(f"DELETE FROM {table} WHERE workspace_id = ?", (workspace_id,))
+        self._before.unlink(missing_ok=True)
         self._compact()
         return Deleted(**counts)
 

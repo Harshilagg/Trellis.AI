@@ -10,7 +10,7 @@ class AppError(TrellisError):
 
 
 class NotFound(AppError):
-    """No such record in this organisation."""
+    """No such record in this workspace."""
 
 
 class Invalid(AppError):
@@ -31,3 +31,8 @@ class Unavailable(AppError):
 
 class TargetDown(RunAbort):
     """The client's system failed several times in a row, so the run stops asking it."""
+
+    def __init__(self, message: str, *, unavailable: bool = False) -> None:
+        """unavailable: it could not be reached or was too busy, as opposed to answering badly."""
+        super().__init__(message)
+        self.unavailable = unavailable

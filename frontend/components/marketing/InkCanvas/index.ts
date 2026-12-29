@@ -1,1 +1,0 @@
-export { InkCanvas } from './InkCanvas';

@@ -1,13 +1,14 @@
 # What happens to your data
 
-**Client data is never used to train models or build Trellis packs.**
+**Client data is never used to train models or build other datasets.**
 
 ## What is stored, and for how long
 
 | What | Where | Kept |
 |---|---|---|
-| Your system's address and settings | Trellis' database on this computer | until you delete it |
-| Your system's key | this computer's keychain, never the database | until you replace it or delete the system |
+| Your system's address and settings | a database on this computer | until you delete it |
+| Your system's key | this computer's keychain, never the database. With Docker, an encrypted file | until you replace it or delete the system |
+| Questions you try in the playground, and the answers | nowhere: they are shown once. The log records only that you asked | not kept |
 | Your test cases and their versions | the database | until you delete them |
 | Answers, conversations, agent traces, reasons for a score | the database | 30 days, or the number you choose (1 to 365) |
 | Reports you export | the database | the same as answers |
@@ -15,21 +16,22 @@
 | Audit log: who did what, and when | the database | until you delete all data |
 
 The database is `~/.trellis/app/client.sqlite`. Only this computer's user account can open it. It is not
-encrypted by Trellis, so turn on FileVault. Backups of this computer, such as Time Machine, may hold
-older copies, and Trellis can't delete those.
+encrypted by itself, so turn on FileVault. Backups of this computer, such as Time Machine, may hold
+older copies, and they can't be deleted from here.
 
 ## Who can see it
 
-- **You**, after signing in, and scripts that hold an API token you made.
-- **Anyone who can use this computer's user account.**
-- **Nobody over the network.** Trellis accepts connections only from this computer.
+- **Anyone who can use this computer,** because there is no sign-in. Lock it when you leave.
+- **Scripts** that hold an API token you made.
+- **Nobody over the network,** unless you start the app on another address. That works only with an access
+  password, and then everyone who knows the password sees everything. Put HTTPS in front of it.
 
 ## What leaves this computer
 
 | Sent | To | When |
 |---|---|---|
-| Test questions | your own system | in every run |
-| Questions, expected answers and your system's answers | the judge model, at a provider you allowed | only if you allow outside processing **and** switch the judge on |
+| Test questions | your own system | in every run, connection test and playground question |
+| Questions, expected answers and your system's answers | the AI grader (a judge model), at a provider you allowed | only if you allow outside processing **and** switch the grader on |
 | Questions, and any prompt or context you add | hosted models, at a provider you allowed | only if you allow outside processing **and** choose them for a run |
 
 ## Outside providers
@@ -54,16 +56,16 @@ setting. If you withdraw a provider, open runs that need it are cancelled; a req
 still arrive. The audit log shows every change to this setting and, for each run, which providers were sent
 your data.
 
-With the setting off, every check except the judge still works.
+With the setting off, every check except the AI grader still works.
 
-Client data is never sent to the database that holds Trellis' own test cases.
+Client data is never sent to the database that holds the makers' own test cases.
 
 ## Keys
 
 - A key goes in once and is never shown again. You can only replace it.
 - Keys and tokens that appear in a stored reply are replaced before saving. This works by recognising
   your key and common key formats, so an unusual secret in an answer could be missed.
-- Trellis doesn't write keys to logs or reports.
+- Keys and the access password are never written to logs or reports.
 
 ## What you control
 
@@ -71,13 +73,13 @@ Client data is never sent to the database that holds Trellis' own test cases.
 - **Traces:** whether to store them at all, for each system. Without storage they are still graded.
 - **Outside model processing:** off, or on for the providers you name.
 - **Delete all data:** removes systems, keys, cases, versions, runs, answers, reports and the audit log,
-  and overwrites the space they used. Your account, settings and API tokens stay, and so does one log
+  and overwrites the space they used. Your settings and API tokens stay, and so does one log
   entry with the number of items deleted. An automatic test checks that nothing is left in the file.
 
 ## Testing a live system
 
 A test sends real requests. An agent that can act may really send an email or issue a refund. Use a test
-copy. Trellis warns you before a run on a production system, and sends an agent each question only once.
+copy. You are warned before a run on a production system, and sends an agent each question only once.
 
 ## Planned
 

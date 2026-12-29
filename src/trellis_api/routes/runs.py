@@ -131,5 +131,5 @@ def download_report(report_id: str, ctx: Signed, app: App) -> Response:
     """Download a report."""
     report, content = app.results.download(ctx, report_id)
     kind = "text/html" if report.format == "html" else "application/json"
-    name = f'attachment; filename="trellis-{report.run_id}.{report.format}"'
+    name = f'attachment; filename="report-{report.run_id}.{report.format}"'
     return Response(content, media_type=kind, headers={"Content-Disposition": name})

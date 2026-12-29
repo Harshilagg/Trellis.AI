@@ -33,3 +33,13 @@ def test_small_drop_within_threshold_is_ok() -> None:
     result = compare_runs(_summary("A", before), _summary("B", after), before, after, 0.02)
     assert not result.has_regression
     assert len(result.newly_failing) == 1
+
+
+def test_an_outage_is_not_a_regression_but_is_reported() -> None:
+    before = [make_result("a"), make_result("b")]
+    down = make_result("b", error="HTTP 503").model_copy(update={"unavailable": True})
+    partly = [make_result("a"), down]
+    result = compare_runs(_summary("A", before), _summary("B", partly), before, partly, 0.02)
+    assert not result.has_regression and not result.newly_failing and not result.unanswered_targets
+    result = compare_runs(_summary("A", before), _summary("B", [down]), before, [down], 0.02)
+    assert not result.has_regression and result.unanswered_targets == ["t"]

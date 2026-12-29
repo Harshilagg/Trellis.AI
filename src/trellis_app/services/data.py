@@ -9,9 +9,9 @@ from trellis_app.domain.models import (
     AuditEvent,
     Context,
     Deleted,
-    Org,
-    OrgSettings,
     OutsideProvider,
+    Workspace,
+    WorkspaceSettings,
 )
 from trellis_app.ports import ClientStore, ModelBudgets, SecretStore
 from trellis_app.services.audit import Audit
@@ -40,15 +40,15 @@ class DataService:
         self._audit = audit
         self._clock = clock
 
-    def org(self, ctx: Context) -> Org:
-        """The organisation and its settings."""
-        return self._store.org(ctx.org_id)
+    def workspace(self, ctx: Context) -> Workspace:
+        """The workspace and its settings."""
+        return self._store.workspace(ctx.workspace_id)
 
     def providers(self) -> list[OutsideProvider]:
         """Outside providers, and whether their terms let them receive client data."""
         return self._budgets.providers()
 
-    def _check_providers(self, settings: OrgSettings) -> None:
+    def _check_providers(self, settings: WorkspaceSettings) -> None:
         fit = {p.name for p in self.providers() if p.can_be_allowed}
         if refused := sorted(set(settings.outside_providers) - fit):
             raise Invalid(
@@ -58,36 +58,38 @@ class DataService:
         if settings.allow_outside_processing and not settings.outside_providers:
             raise Invalid("name at least one provider to allow")
 
-    def change_settings(self, ctx: Context, settings: OrgSettings) -> Org:
+    def change_settings(self, ctx: Context, settings: WorkspaceSettings) -> Workspace:
         """Replace the settings. They apply at once, also to runs that are going."""
         self._check_providers(settings)
-        org = self.org(ctx).model_copy(update={"settings": settings})
-        self._store.save_org(org)
+        workspace = self.workspace(ctx).model_copy(update={"settings": settings})
+        self._store.save_workspace(workspace)
         self._audit.record(
             ctx, "change data settings", retention_days=str(settings.retention_days),
             outside_processing="allowed" if settings.allow_outside_processing else "off",
             outside_providers=", ".join(sorted(settings.allowed_providers)) or "none",
         )  # fmt: skip
         self._runs.stop_disallowed(ctx)
-        self._expire(org)
-        return org
+        self._expire(workspace)
+        return workspace
 
-    def _expire(self, org: Org) -> int:
-        days = org.settings.retention_days
+    def _expire(self, workspace: Workspace) -> int:
+        days = workspace.settings.retention_days
         note = f"[removed: answers are kept for {days} days]"
-        return self._store.expire_answers(org.id, self._clock.now() - timedelta(days=days), note)
+        return self._store.expire_answers(
+            workspace.id, self._clock.now() - timedelta(days=days), note
+        )
 
     def expire_old_answers(self) -> int:
-        """Apply every organisation's retention. The worker calls this regularly."""
-        return sum(self._expire(org) for org in self._store.orgs())
+        """Apply every workspace's retention. The worker calls this regularly."""
+        return sum(self._expire(workspace) for workspace in self._store.workspaces())
 
     def delete_everything(self, ctx: Context, confirm: str) -> Deleted:
-        """Delete all of the organisation's data and keys. Running work stops."""
+        """Delete all of the workspace's data and keys. Running work stops."""
         if confirm.strip().lower() != CONFIRM:
             raise Invalid(f"to confirm, send the words: {CONFIRM}")
-        for target in self._store.targets(ctx.org_id):
-            self._secrets.delete(ctx.org_id, target.id)
-        gone = self._store.delete_org_data(ctx.org_id)
+        for target in self._store.targets(ctx.workspace_id):
+            self._secrets.delete(ctx.workspace_id, target.id)
+        gone = self._store.delete_workspace_data(ctx.workspace_id)
         counts = {k: str(v) for k, v in gone.model_dump().items()}
         self._audit.record(ctx, "delete all data", **counts)
         return gone

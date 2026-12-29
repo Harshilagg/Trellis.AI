@@ -42,7 +42,7 @@ With `{"steps": [...]}` you can add `state_before` and `state_after` beside `ste
 
 - Every field is optional except a tool call's `name` and a model call's `model`.
 - `status` is `executed` (the default), `blocked` (the agent's own checks stopped it), `error`, or
-  `requested` (a model asked for the tool, and Trellis can't see whether it ran).
+  `requested` (a model asked for the tool, and nothing shows whether it ran).
 - An OpenAI-style reply with `tool_calls` and no trace is read as `requested` calls, also when the
   reply has text.
 - `approved` must record a real approval by a person, not what the chat claims.

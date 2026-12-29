@@ -32,3 +32,18 @@ def test_a_service_account_file_is_refused_whatever_its_name(tmp_path: Path) -> 
     head = "-----BEGIN " + "PRIVATE KEY-----"
     file.write_text('{"private_key": "' + head + "\\n" + "A" * 40 + '"}')
     assert "key" in check.problem(str(file))
+
+
+def test_the_example_settings_may_hold_only_empty_names(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert check.problem(".env.example") is None  # the one in the repo
+    monkeypatch.chdir(tmp_path)
+    file = tmp_path / ".env.example"
+    file.write_text("# Copy it: uv run --env-file=.env\nGROQ_API_KEY=\n\nHF_TOKEN=\n")
+    assert check.problem(".env.example") is None
+    for line in ("GROQ_API_KEY=x", "HF_TOKEN= secret", "export A='b'"):
+        file.write_text(f"FIRST=\n{line}\nLAST=\n")
+        assert "filled in" in check.problem(".env.example"), line
+    for path in (".env", ".env.local", "docker/.env.example.pdf"):
+        assert check.problem(path), path

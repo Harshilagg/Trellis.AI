@@ -6,7 +6,15 @@ from fastapi import APIRouter
 from pydantic import Field
 
 from trellis_api.auth import App, Signed
-from trellis_app.domain.models import ConnectionTest, HistoryPoint, Target, TargetInput
+from trellis_app.domain.models import (
+    ConnectionTest,
+    HistoryPoint,
+    PackUse,
+    PlaygroundReply,
+    Target,
+    TargetInput,
+    TargetUsage,
+)
 from trellis_core.domain.cases import Frozen
 
 router = APIRouter(prefix="/targets", tags=["targets"])
@@ -25,6 +33,12 @@ class Key(Frozen):
     key: str = Field(min_length=1, max_length=10_000)
 
 
+class Question(Frozen):
+    """One question for the playground."""
+
+    question: str = Field(min_length=1, max_length=20_000)
+
+
 @router.get("")
 def list_targets(ctx: Signed, app: App) -> list[Target]:
     """All targets. `has_key` says whether a key is saved; the key itself is never returned."""
@@ -35,6 +49,12 @@ def list_targets(ctx: Signed, app: App) -> list[Target]:
 def add_target(data: NewTarget, ctx: Signed, app: App) -> Target:
     """Connect a system."""
     return app.targets.add(ctx, data.target, data.key)
+
+
+@router.get("/usage")
+def usage(ctx: Signed, app: App) -> list[TargetUsage]:
+    """Requests left today, for each target."""
+    return app.targets.usage(ctx)
 
 
 @router.get("/{target_id}")
@@ -65,6 +85,18 @@ def remove_target(target_id: str, ctx: Signed, app: App) -> None:
 async def test_connection(target_id: str, ctx: Signed, app: App) -> ConnectionTest:
     """Send one harmless message and say what happened."""
     return await app.targets.test(ctx, target_id)
+
+
+@router.post("/{target_id}/ask")
+async def ask(target_id: str, data: Question, ctx: Signed, app: App) -> PlaygroundReply:
+    """Ask one question. It counts towards the daily limit; nothing said is stored."""
+    return await app.targets.ask(ctx, target_id, data.question)
+
+
+@router.get("/{target_id}/packs")
+def packs_used(target_id: str, ctx: Signed, app: App) -> list[PackUse]:
+    """The sets of cases this system was run on."""
+    return app.overviews.packs_of(ctx, target_id)
 
 
 @router.get("/{target_id}/history")

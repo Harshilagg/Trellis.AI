@@ -40,7 +40,7 @@ class Changed(Frozen):
 
 @router.get("/catalogue")
 def catalogue(_: Signed, app: App) -> list[CatalogueRow]:
-    """Trellis' tasks by sector and subsector. `cases: 0` is a gap."""
+    """The tasks of the public sample pack, by sector and subsector."""
     return app.runs.catalogue()
 
 

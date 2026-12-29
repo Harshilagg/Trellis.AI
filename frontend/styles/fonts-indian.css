@@ -1,0 +1,43 @@
+/* Indian scripts of the design: Anek, weight 500 (SIL Open Font License, public/fonts/OFL.txt). */
+@font-face {
+  font-family: 'Anek Bangla';
+  src: url('/fonts/anek-bangla.woff2') format('woff2');
+  font-weight: 500;
+  font-display: swap;
+  unicode-range: U+0951-0952, U+0964-0965, U+0980-09FE, U+1CD0, U+1CD2, U+1CD5-1CD6, U+1CD8, U+1CE1, U+1CEA, U+1CED, U+1CF2, U+1CF5-1CF7, U+200C-200D, U+20B9, U+25CC, U+A8F1, U+11DF0-11DF1;
+}
+@font-face {
+  font-family: 'Anek Devanagari';
+  src: url('/fonts/anek-devanagari.woff2') format('woff2');
+  font-weight: 500;
+  font-display: swap;
+  unicode-range: U+0900-097F, U+1CD0-1CF4, U+1CF7-1CF9, U+200C-200D, U+20A8, U+20B9, U+20F0, U+25CC, U+A830-A839, U+A8E0-A8FF, U+11B00-11B0A;
+}
+@font-face {
+  font-family: 'Anek Kannada';
+  src: url('/fonts/anek-kannada.woff2') format('woff2');
+  font-weight: 500;
+  font-display: swap;
+  unicode-range: U+0951-0952, U+0964-0965, U+0B83, U+0C80-0CF3, U+1CD0, U+1CD2-1CD3, U+1CDA, U+1CF2, U+1CF4, U+200C-200D, U+20B9, U+25CC, U+A830-A835;
+}
+@font-face {
+  font-family: 'Anek Malayalam';
+  src: url('/fonts/anek-malayalam.woff2') format('woff2');
+  font-weight: 500;
+  font-display: swap;
+  unicode-range: U+0307, U+0323, U+0951-0952, U+0964-0965, U+0B83, U+0D00-0D7F, U+1CDA, U+1CF2, U+200C-200D, U+20B9, U+25CC, U+A830-A832;
+}
+@font-face {
+  font-family: 'Anek Tamil';
+  src: url('/fonts/anek-tamil.woff2') format('woff2');
+  font-weight: 500;
+  font-display: swap;
+  unicode-range: U+0964-0965, U+0B82-0BFA, U+200C-200D, U+20B9, U+25CC;
+}
+@font-face {
+  font-family: 'Anek Telugu';
+  src: url('/fonts/anek-telugu.woff2') format('woff2');
+  font-weight: 500;
+  font-display: swap;
+  unicode-range: U+0951-0952, U+0964-0965, U+0B83, U+0C00-0C7F, U+1CD5-1CD6, U+1CD8, U+1CDA, U+1CF2, U+200C-200D, U+25CC;
+}

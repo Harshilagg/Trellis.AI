@@ -27,6 +27,7 @@ class CappedTarget:
         self._clock = clock
         self._failures = 0
         self._last = ""
+        self._unavailable = False
 
     @property
     def name(self) -> str:
@@ -36,10 +37,13 @@ class CappedTarget:
     async def send(self, request: TargetRequest) -> TargetResponse:
         """Send, unless the cap is used up or the system is down."""
         if self._failures >= MAX_FAILURES:
-            raise TargetDown(f"{self.name} failed {MAX_FAILURES} times in a row: {self._last}")
+            raise TargetDown(
+                f"{self.name} failed {MAX_FAILURES} times in a row: {self._last}",
+                unavailable=self._unavailable,
+            )
         now = self._clock.now()
         t = self._target
-        free_at = self._store.count_request(t.org_id, t.id, now, t.daily_request_cap)
+        free_at = self._store.count_request(t.workspace_id, t.id, now, t.daily_request_cap)
         if free_at is not None:
             wait = (free_at - now).total_seconds()
             raise DailyCapReached(self.name, wait, why=f"your limit of {t.daily_request_cap}")
@@ -48,10 +52,12 @@ class CappedTarget:
         except TargetError as exc:
             self._failures += 1
             self._last = str(exc)
+            self._unavailable = exc.unavailable
             raise
         except asyncio.CancelledError:  # timed out
             self._failures += 1
             self._last = "no reply in time"
+            self._unavailable = True
             raise
         self._failures = 0
         return response

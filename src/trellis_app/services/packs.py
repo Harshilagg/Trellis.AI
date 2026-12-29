@@ -63,16 +63,20 @@ class PackService:
 
     def all(self, ctx: Context) -> list[ClientPack]:
         """All packs."""
-        return self._store.packs(ctx.org_id)
+        return self._store.packs(ctx.workspace_id)
 
     def get(self, ctx: Context, pack_id: str) -> ClientPack:
         """One pack."""
-        return self._store.pack(ctx.org_id, pack_id)
+        return self._store.pack(ctx.workspace_id, pack_id)
 
     def create(self, ctx: Context, name: str) -> ClientPack:
         """An empty pack."""
         pack = ClientPack(
-            id=new_id("pack"), org_id=ctx.org_id, name=name, created_at=self._clock.now()
+            id=new_id("pack"),
+            workspace_id=ctx.workspace_id,
+            user_id=ctx.user_id,
+            name=name,
+            created_at=self._clock.now(),
         )
         self._store.save_pack(pack)
         self._audit.record(ctx, "create pack", pack=name)
@@ -81,15 +85,15 @@ class PackService:
     def remove(self, ctx: Context, pack_id: str) -> None:
         """Delete a pack. Finished runs keep the cases they were started with."""
         pack = self.get(ctx, pack_id)
-        for run in self._store.runs(ctx.org_id):
+        for run in self._store.runs(ctx.workspace_id):
             chosen = run.spec.client_pack
             if (
                 chosen is not None
                 and chosen.pack_id == pack_id
-                and self._store.job(ctx.org_id, run.id).state in OPEN_STATES
+                and self._store.job(ctx.workspace_id, run.id).state in OPEN_STATES
             ):
                 raise Conflict("a run is using this pack; cancel it or wait until it is done")
-        self._store.delete_pack(ctx.org_id, pack_id)
+        self._store.delete_pack(ctx.workspace_id, pack_id)
         self._audit.record(ctx, "remove pack", pack=pack.name)
 
     # ------------------------------------------------------------ upload
@@ -104,7 +108,7 @@ class PackService:
             raise Invalid("the file has no cases")
         if len(rows) > MAX_ROWS:
             raise Invalid(f"at most {MAX_ROWS} cases per upload; split the file")
-        before = {c.case.id: c for c in self._store.cases(ctx.org_id, pack_id)}
+        before = {c.case.id: c for c in self._store.cases(ctx.workspace_id, pack_id)}
         seen: dict[str, int] = {}
         good: list[StoredClientCase] = []
         results: list[RowReport] = []
@@ -113,12 +117,16 @@ class PackService:
             results.append(report)
             if case is not None and report.change != "unchanged":
                 good.append(StoredClientCase(case=case))
-        self._store.save_cases(ctx.org_id, pack_id, good)
+        self._store.save_cases(ctx.workspace_id, pack_id, good)
         refused = sum(not r.ok for r in results)
+        unchanged = sum(r.change == "unchanged" for r in results)
         self._audit.record(
-            ctx, "upload cases", pack=pack.name, saved=str(len(good)), refused=str(refused)
+            ctx, "upload cases", pack=pack.name, saved=str(len(good)),
+            unchanged=str(unchanged), refused=str(refused),
+        )  # fmt: skip
+        return UploadReport(
+            rows=len(rows), saved=len(good), unchanged=unchanged, refused=refused, results=results
         )
-        return UploadReport(rows=len(rows), saved=len(good), refused=refused, results=results)
 
     def _check(
         self,
@@ -170,11 +178,12 @@ class PackService:
         """What will be graded, and what to watch out for."""
         specs = graders_for(case)
         warnings = []
-        if [s.type for s in specs] == [JUDGE]:
+        needed = [s.type for s in specs if not s.optional]
+        if set(needed) <= {JUDGE}:
             warnings.append("only the judge can grade this case: with the judge off it is skipped")
         if case.expected_tools:
             warnings.append("needs a trace from the system: without one, tool checks are skipped")
-        if case.reference and not any(s.type == JUDGE for s in specs):
+        if case.reference and JUDGE not in needed:
             warnings.append(
                 "the reference is only shown, not checked: add expected_answer or rubric"
             )
@@ -194,11 +203,11 @@ class PackService:
         self, ctx: Context, pack_id: str, status: CaseStatus | None = None
     ) -> list[StoredClientCase]:
         """The cases of a pack."""
-        found = self._store.cases(ctx.org_id, pack_id)
+        found = self._store.cases(ctx.workspace_id, pack_id)
         return [c for c in found if status in (None, c.status)]
 
     def _case(self, ctx: Context, pack_id: str, case_id: str) -> StoredClientCase:
-        for case in self._store.cases(ctx.org_id, pack_id):
+        for case in self._store.cases(ctx.workspace_id, pack_id):
             if case.case.id == case_id:
                 return case
         raise NotFound(f"the pack has no case {case_id}")
@@ -208,7 +217,7 @@ class PackService:
     ) -> int:
         """Accept or reject the named cases, or every draft. Returns how many changed."""
         pack = self.get(ctx, pack_id)
-        stored = {c.case.id: c for c in self._store.cases(ctx.org_id, pack_id)}
+        stored = {c.case.id: c for c in self._store.cases(ctx.workspace_id, pack_id)}
         if case_ids is None:
             chosen = [c for c in stored.values() if c.status is CaseStatus.DRAFT]
         else:
@@ -216,7 +225,7 @@ class PackService:
                 raise NotFound(f"the pack has no case {', '.join(unknown[:10])}")
             chosen = [stored[i] for i in dict.fromkeys(case_ids)]
         changed = [c.model_copy(update={"status": status}) for c in chosen if c.status != status]
-        self._store.save_cases(ctx.org_id, pack_id, changed)
+        self._store.save_cases(ctx.workspace_id, pack_id, changed)
         self._audit.record(
             ctx, "review cases", pack=pack.name, decision=status.value, cases=str(len(changed))
         )
@@ -231,7 +240,7 @@ class PackService:
         if problems := self._grader_problems(case):
             raise Invalid("; ".join(problems))
         stored = StoredClientCase(case=case, status=CaseStatus.ACCEPTED)
-        self._store.save_cases(ctx.org_id, pack_id, [stored])
+        self._store.save_cases(ctx.workspace_id, pack_id, [stored])
         self._audit.record(ctx, "edit case", pack=pack.name, case=case_id)
         return stored
 
@@ -239,7 +248,7 @@ class PackService:
 
     def versions(self, ctx: Context, pack_id: str) -> list[PackVersion]:
         """Oldest first."""
-        return self._store.versions(ctx.org_id, pack_id)
+        return self._store.versions(ctx.workspace_id, pack_id)
 
     def accepted(self, ctx: Context, pack_id: str) -> list[TestCase]:
         """The accepted cases as they are now, in runnable form."""
@@ -256,7 +265,8 @@ class PackService:
         if versions and versions[-1].fingerprint == mark:
             return versions[-1]
         version = PackVersion(
-            pack_id=pack_id, org_id=ctx.org_id, version=len(versions) + 1, fingerprint=mark,
+            pack_id=pack_id, workspace_id=ctx.workspace_id, user_id=ctx.user_id,
+            version=len(versions) + 1, fingerprint=mark,
             cases=len(cases), created_at=self._clock.now(),
         )  # fmt: skip
         self._store.save_version(version, cases)
@@ -267,7 +277,7 @@ class PackService:
 
     def version_cases(self, ctx: Context, pack_id: str, version: int) -> list[TestCase]:
         """The cases of a version."""
-        return self._store.version_cases(ctx.org_id, pack_id, version)
+        return self._store.version_cases(ctx.workspace_id, pack_id, version)
 
     def export(self, ctx: Context, pack_id: str, version: int) -> str:
         """A version as JSONL that `trellis evals run --pack` accepts."""

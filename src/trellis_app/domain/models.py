@@ -1,4 +1,4 @@
-"""Everything kept in the client store. Each record belongs to one organisation."""
+"""Everything kept in the client store. Each record belongs to one workspace."""
 
 from __future__ import annotations
 
@@ -26,14 +26,14 @@ def new_id(prefix: str) -> str:
 Name = Annotated[str, Field(min_length=1, max_length=100)]
 
 
-# ---------------------------------------------------------------- organisation
+# ---------------------------------------------------------------- workspace
 
 
-class OrgSettings(Frozen):
+class WorkspaceSettings(Frozen):
     """What a client decides about their data."""
 
     retention_days: int = Field(default=30, ge=1, le=365)  # for answers and traces
-    # Let outside models (the judge, or models chosen for a run) see this organisation's data.
+    # Let outside models (the judge, or models chosen for a run) see this workspace's data.
     # Off until the client agrees, and then only for the providers they name.
     allow_outside_processing: bool = False
     outside_providers: list[str] = Field(default_factory=list, max_length=20)
@@ -45,7 +45,7 @@ class OrgSettings(Frozen):
 
     @property
     def allowed_providers(self) -> frozenset[str]:
-        """Who may receive this organisation's data now."""
+        """Who may receive this workspace's data now."""
         return frozenset(self.outside_providers if self.allow_outside_processing else ())
 
 
@@ -59,30 +59,38 @@ class OutsideProvider(Frozen):
     checked: date | None = None
 
 
-class Org(Frozen):
+class Products(Frozen):
+    """Which products a workspace has switched on."""
+
+    evals: bool = True
+    security: bool = False
+
+
+class Workspace(Frozen):
     """One client."""
 
     id: str
     name: Name
-    settings: OrgSettings = OrgSettings()
+    settings: WorkspaceSettings = WorkspaceSettings()
+    products: Products = Products()
     created_at: datetime
 
 
 class User(Frozen):
-    """Someone who can sign in."""
+    """A person. There is no sign-in yet, so there is one per workspace."""
 
     id: str
-    org_id: str
+    workspace_id: str
     name: Name
-    password_hash: str
 
 
 class Token(Frozen):
-    """A sign-in session or an API token. Only its hash is stored."""
+    """An API token. Only its hash is stored."""
 
     id: str
-    org_id: str
-    kind: Literal["session", "api"]
+    workspace_id: str
+    user_id: str
+    kind: Literal["api"] = "api"
     name: str
     created_at: datetime
     expires_at: datetime | None = None
@@ -91,7 +99,8 @@ class Token(Frozen):
 class Context(Frozen):
     """Who is asking. Every service call takes one."""
 
-    org_id: str
+    workspace_id: str
+    user_id: str
     actor: str
 
 
@@ -152,7 +161,7 @@ class TargetInput(Frozen):
     request_format: RequestFormat = RequestFormat.OPENAI
     model: str | None = None  # OpenAI format: the model name to ask for
     request_template: dict[str, Any] | None = None  # custom format
-    answer_path: str | None = None  # custom format, e.g. $.data.reply
+    answer_path: str | None = None  # custom format, e.g. $.data.reply; None = not known yet
     trace_path: str | None = None  # OpenAI format: trellis_trace unless set
     timeout_s: float = Field(default=60.0, gt=0, le=600)
     daily_request_cap: int = Field(default=500, ge=1, le=100_000)
@@ -188,8 +197,8 @@ class TargetInput(Frozen):
             if self.method != "POST":
                 raise ValueError("the OpenAI format uses POST")
             return self
-        if not self.request_template or not self.answer_path:
-            raise ValueError("a custom format needs request_template and answer_path")
+        if not self.request_template:
+            raise ValueError("a custom format needs request_template")
         slots = slots_in(self.request_template)
         if "question" not in slots:
             raise ValueError("request_template needs a {question} slot")
@@ -205,6 +214,11 @@ class TargetInput(Frozen):
         if self.request_format is RequestFormat.OPENAI:
             return True
         return slot in slots_in(self.request_template)
+
+    @property
+    def is_ready(self) -> bool:
+        """Whether Trellis knows where the answer is. Only then can it be run."""
+        return self.request_format is RequestFormat.OPENAI or bool(self.answer_path)
 
     @property
     def keeps_conversation(self) -> bool:
@@ -223,10 +237,27 @@ class Target(TargetInput):
     """A stored target."""
 
     id: str
-    org_id: str
+    workspace_id: str
+    user_id: str
     has_key: bool = False
     created_at: datetime
     updated_at: datetime
+
+
+class TargetUsage(Frozen):
+    """What is left of a target's daily limit."""
+
+    target_id: str
+    name: str
+    limit: int
+    left: int
+
+
+class AnswerPlace(Frozen):
+    """A text in a reply that may be the answer."""
+
+    path: str
+    text: str
 
 
 class ConnectionTest(Frozen):
@@ -239,6 +270,24 @@ class ConnectionTest(Frozen):
     has_trace: bool = False
     raw_reply: str | None = None  # secrets removed, long replies cut
     latency_ms: float = 0.0
+    answer_places: list[AnswerPlace] = Field(default_factory=list)  # when no answer was found
+    answer_path_saved: str | None = None  # found by itself, and saved with the system
+
+
+class Asked(Frozen):
+    """What a system said to one question."""
+
+    ok: bool
+    reason: str
+    answer: str | None = None
+    trace: dict[str, Any] | None = None
+    latency_ms: float = 0.0
+
+
+class PlaygroundReply(Asked):
+    """The answer to one question from the playground. Nothing of it is stored."""
+
+    left_today: int
 
 
 # ---------------------------------------------------------------- client packs
@@ -248,7 +297,8 @@ class ClientPack(Frozen):
     """A client's own collection of cases."""
 
     id: str
-    org_id: str
+    workspace_id: str
+    user_id: str
     name: Name
     created_at: datetime
 
@@ -257,7 +307,8 @@ class PackVersion(Frozen):
     """The accepted cases of a pack at one moment. Never changed."""
 
     pack_id: str
-    org_id: str
+    workspace_id: str
+    user_id: str
     version: int = Field(ge=1)
     fingerprint: str
     cases: int
@@ -303,7 +354,7 @@ class ModelInfo(Frozen):
     name: str
     maker: str
     provider: str
-    key: str  # the name of the variable that holds the key
+    ready: bool  # its key is set up on this computer
     limit: int  # requests a day
     left: int
     provider_limit: int | None = None  # shared by all models of the provider
@@ -331,7 +382,7 @@ class RunSpec(Frozen):
         if len(set(self.models)) != len(self.models):
             raise ValueError("a model is listed twice")
         if not self.trellis and self.client_pack is None:
-            raise ValueError("choose Trellis cases, a client pack, or both")
+            raise ValueError("choose sample cases, a client pack, or both")
         return self
 
     @property
@@ -344,7 +395,6 @@ class RequestEstimate(Frozen):
     """Requests to one system, and how they fit its daily limit."""
 
     name: str
-    key: str  # the name of the variable that holds the key, never the key
     purpose: Literal["target", "model", "judge"]
     requests: int
     left_today: int
@@ -371,6 +421,7 @@ class JobState(StrEnum):
     PAUSED = "paused_for_quota"
     DONE = "done"
     FAILED = "failed"
+    TARGET_UNAVAILABLE = "target_unavailable"  # stopped, because the client's system is down
     CANCELLED = "cancelled"
 
 
@@ -381,7 +432,8 @@ class Run(Frozen):
     """One run and the frozen facts it was started with."""
 
     id: str
-    org_id: str
+    workspace_id: str
+    user_id: str
     spec: RunSpec
     subjects: list[str]  # names shown in results: the target, or the models
     pack_name: str
@@ -394,7 +446,7 @@ class Run(Frozen):
     created_at: datetime
 
     def refused_providers(self, allowed: Set[str]) -> list[str]:
-        """Providers this run needs that may not see this organisation's data."""
+        """Providers this run needs that may not see this workspace's data."""
         return sorted(set(self.providers) - allowed) if self.spec.holds_client_data else []
 
 
@@ -402,7 +454,8 @@ class Job(Frozen):
     """The work of a run, as the worker sees it."""
 
     id: str
-    org_id: str
+    workspace_id: str
+    user_id: str
     run_id: str
     state: JobState = JobState.QUEUED
     message: str = ""  # why it is paused or failed, in plain words
@@ -410,6 +463,7 @@ class Job(Frozen):
     total: int = 0
     done: int = 0
     errors: int = 0
+    not_answered: int = 0  # the system under test was unavailable
     created_at: datetime
     started_at: datetime | None = None  # of the current stretch of work
     done_at_start: int = 0
@@ -425,6 +479,7 @@ class Progress(Frozen):
     total: int
     done: int
     errors: int
+    not_answered: int
     resume_at: datetime | None = None
     estimated_finish: datetime | None = None
 
@@ -447,7 +502,8 @@ class Score(Frozen):
     failed: int
     errors: int
     skipped: int
-    pass_rate: float | None
+    not_answered: int  # the system was unavailable; never part of the pass rate
+    pass_rate: float | None  # None = no result yet
     low: float | None  # 95% Wilson interval
     high: float | None
 
@@ -476,6 +532,7 @@ class GradeView(Frozen):
     grader: str
     outcome: Verdict
     reason: str
+    optional: bool = False  # never decides the verdict
 
 
 class CaseView(Frozen):
@@ -534,11 +591,43 @@ class HistoryPoint(Frozen):
     score: Score
 
 
+class SystemSummary(Frozen):
+    """One system at a glance."""
+
+    target: Target
+    left_today: int
+    runs: int
+    open_run: RunView | None = None
+    latest: HistoryPoint | None = None  # the last finished run
+    previous: HistoryPoint | None = None  # the one before it on the same cases
+
+
+class Overview(Frozen):
+    """What the first page shows."""
+
+    systems: list[SystemSummary]
+    runs: list[RunView]  # newest first, a few
+    client_packs: int
+
+
+class PackUse(Frozen):
+    """A set of cases a system was run on."""
+
+    pack_name: str
+    pack_id: str | None  # None = only Trellis cases, or the pack was deleted
+    version: int | None
+    cases: int
+    runs: int
+    last_run_id: str
+    last_at: datetime
+
+
 class Report(Frozen):
     """An exported report."""
 
     id: str
-    org_id: str
+    workspace_id: str
+    user_id: str
     run_id: str
     format: Literal["html", "json"]
     created_at: datetime
@@ -550,7 +639,8 @@ class Report(Frozen):
 class AuditEvent(Frozen):
     """Something a person or script did."""
 
-    org_id: str
+    workspace_id: str
+    user_id: str
     at: datetime
     actor: str
     action: str

@@ -53,11 +53,15 @@ class PackValidationError(TrellisError):
 
 
 class TargetError(TrellisError):
-    """The system under test could not produce an answer (HTTP error, timeout...)."""
+    """The system under test could not produce an answer (HTTP error, timeout...).
 
-    def __init__(self, message: str, *, retryable: bool = False) -> None:
+    unavailable: it could not be reached or was too busy, so the case was never really asked.
+    """
+
+    def __init__(self, message: str, *, retryable: bool = False, unavailable: bool = False) -> None:
         super().__init__(message)
         self.retryable = retryable
+        self.unavailable = unavailable
 
 
 class JudgeError(TrellisError):

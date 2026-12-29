@@ -7,8 +7,8 @@ Short record of choices made while building Trellis Evals, and why.
    line in `trellis_core/graders/__init__.py::BUILTIN_GRADERS`.
 2. **No decorator-based registration.** Decorators need a module-level global registry;
    the brief forbids globals. `container.py` loads explicit lists into `Registry` instances.
-3. **Errors count as failures in pass rates.** A system that times out has failed its user.
-   They are also counted separately (`errors`) so infra noise is visible.
+3. **Errors count as failures in pass rates,** and are also counted separately (`errors`). Changed on
+   2026-12-29: an unavailable target no longer counts, see 75.
 4. **Skipped = every grader on a case returned `passed=None`.** A case with one decided
    grader and one skipped grader is judged on the decided one only.
 5. **Consistency** = mean, over cases with ≥2 decided repeats, of the share of repeats that
@@ -161,3 +161,49 @@ Short record of choices made while building Trellis Evals, and why.
 71. **A prompt or context typed in by a client counts as client data,** also on Trellis' own cases.
 72. **Direct MCP connections wait for Phase 4** (user decision, 2026-12-29). Until then an MCP agent is
     tested through its HTTP chat address.
+73. **The web pages call the API and nothing else,** inside the same process and with the visitor's own
+    session. A page can't skip a check, and whatever the browser can do, a script can do.
+74. **The pages use no JavaScript, not even HTMX.** A run in progress reloads its page every few seconds.
+    That allows a content policy under which an answer from a system under test can't run anything.
+75. **An unavailable target says nothing about its answers** (user decision, 2026-12-29). No connection, a
+    timeout and HTTP 408, 429, 502, 503 or 504 give the verdict "not answered", which is in no pass rate,
+    range or comparison. HTTP 500, a refused key or a reply without an answer are still errors, and count.
+    `trellis evals compare` exits with 1 if a target gave no answers at all, so an outage can't pass a gate.
+76. **Optional rubric points go to the judge in a request of their own,** so they can't influence the
+    verdict on the required ones. It costs one more judge request for each answer that has them.
+77. **Only the upload check ignores emails on `.example`, `.test` and `.invalid`.** The `no_pii` grader
+    still reports them: planted test data looks like that, and leaking it must fail.
+78. **The interface is a Next.js app that calls the API over HTTP** (user decision, 2026-12-29). It replaces
+    rule 74 (no JavaScript): React escapes every answer, a lint rule forbids raw HTML, and the content
+    policy runs only scripts with a one-time code. The plain pages go away once every screen is replaced.
+79. **The app offers only the 30-case public sample.** Results show questions and quotes, so any other
+    Trellis case would leak through them. `trellis_api` can no longer import `trellis_data`.
+80. **Trellis fills in where the answer is only when one place has a usual name.** Otherwise a person
+    chooses. Fields that hold sources or steps are never suggested.
+81. **Nothing said in the playground is stored.** Only that a question was asked goes in the audit log.
+82. **Without a keychain, keys go in an encrypted file.** Its password is `TRELLIS_SECRET_KEY`, which has to be
+    set. There is no fallback to plain text.
+83. **The code is Apache 2.0; the sample cases have no licence yet** (user decision, 2026-12-29).
+84. **The public sample report is a real run of a demo assistant** (user decision, 2026-12-29).
+    `tools/sample_report.py` makes it and refuses one that holds a key, a path, an id or personal data.
+85. **The home page is a copy of the `website-design-v4` design** (user decision, 2026-12-29), with its made-up
+    examples. Buttons lead to real pages, and claims about things that don't exist were replaced.
+86. **No screen shows a product name** (user decision, 2026-12-29). Commands, packages and the repo keep theirs.
+87. **`/get-started` is the "Build it with us" page from `website-and-app`** (user decision, 2026-12-29). Installing is
+    covered by `/docs/getting-started`. The form says nothing was sent, until there is somewhere to send it.
+88. **One menu bar for the whole website** (user decision, 2026-12-29): a white bar growing out of a white border
+    (`styles/topbar.css`), with the menu of `website-and-app`. It replaces the home page's own menu.
+89. **Evals and Security are separate apps** (user decision, 2026-12-29), at `/evals` and `/security`, each with its own
+    layout and menu. Nothing in Evals mentions Security. `/app` leads to `/evals`, and later to a choice of products.
+90. **No sign-in for now** (user decision, 2026-12-29). One default user and workspace; every record keeps both ids, so
+    Google sign-in can come without a change to the tables. An older database is upgraded once, after a copy is made;
+    that copy is deleted with the answers it holds.
+91. **Only this computer can reach the app, unless `TRELLIS_ACCESS_PASSWORD` is set** (user decision, 2026-12-29). Without a
+    sign-in, the host name and origin checks are what stop a web page from using the app, so both servers have them.
+92. **A single test is a "run", its questions are a "dataset"** (user decision, 2026-12-29). The API keeps "targets" and
+    "packs", so scripts go on working.
+93. **The Models page shows the models with a key on this computer,** with the requests left today (user decision,
+    2026-12-29). Neither the key nor the name of its variable is ever shown. The repo ships only `.env.example`.
+94. **"Trellis datasets" is the one place where a screen shows the name** (user decision, 2026-12-29). See 86.
+95. **The old pages on port 8600 are gone** (user decision, 2026-12-29). That port serves only the API and its reference.
+    What only their tests checked is now checked through the API (`tests/app/test_api.py`), and `python-multipart` went too.

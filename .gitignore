@@ -6,7 +6,7 @@ __pycache__/
 .ruff_cache/
 dist/
 *.egg-info/
-runs/
+/runs/
 .trellis_cache/
 .env
 config.yaml
@@ -21,6 +21,7 @@ config.yaml
 *service_account*.json
 service.json
 .env.*
+!.env.example
 
 # Health source data: never commit
 trellis_health_data*

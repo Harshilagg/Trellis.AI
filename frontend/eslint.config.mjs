@@ -5,6 +5,15 @@ const config = [
   ...nextVitals,
   ...nextTs,
   {
+    // answers of tested systems are shown here: they must stay text
+    rules: { 'react/no-danger': 'error' },
+  },
+  {
+    // the home page is a document of its own: links between it and the rest load a new page
+    files: ['components/home/**', 'components/site/nav.tsx'],
+    rules: { '@next/next/no-html-link-for-pages': 'off' },
+  },
+  {
     ignores: [
       '.next/**',
       'out/**',

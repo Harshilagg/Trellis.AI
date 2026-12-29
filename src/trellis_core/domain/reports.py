@@ -34,6 +34,7 @@ class Stats(Frozen):
     failed: int = 0
     skipped: int = 0
     errors: int = 0
+    not_answered: int = 0  # the target was unavailable; never part of a pass rate
 
     @property
     def decided(self) -> int:
@@ -42,8 +43,8 @@ class Stats(Frozen):
 
     @property
     def unanswered(self) -> bool:
-        """Nothing but errors (or nothing at all): the target was never really tested."""
-        return self.errors == self.total
+        """No answer at all: the target was never really tested."""
+        return self.errors + self.not_answered == self.total
 
     @property
     def pass_rate(self) -> float | None:
@@ -154,6 +155,7 @@ class ComparisonResult(Frozen):
     newly_failing: list[CaseFlip]
     newly_passing: list[CaseFlip]
     missing_targets: list[str]
+    unanswered_targets: list[str] = Field(default_factory=list)  # no answers in the candidate
 
     @property
     def has_regression(self) -> bool:

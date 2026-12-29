@@ -2352,6 +2352,7 @@ dependencies = [
 
 [package.optional-dependencies]
 app = [
+    { name = "cryptography" },
     { name = "fastapi" },
     { name = "keyring" },
     { name = "uvicorn" },
@@ -2376,6 +2377,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "cryptography", marker = "extra == 'app'", specifier = ">=43" },
     { name = "datasets", marker = "extra == 'importers'", specifier = ">=2.19" },
     { name = "fastapi", marker = "extra == 'app'", specifier = ">=0.115" },
     { name = "google-cloud-firestore", marker = "extra == 'firestore'", specifier = ">=2.19" },

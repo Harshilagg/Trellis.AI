@@ -26,17 +26,43 @@ Save CSV files as UTF-8. In Excel, choose "CSV UTF-8".
 
 | Field | Meaning | If left out |
 |---|---|---|
-| `id` | a name for the case, used once per pack: letters, digits, `.`, `-`, `_` | required |
+| `id` | a name for the case, used once per dataset: letters, digits, `.`, `-`, `_` | required |
 | `question` | what the user says first | required |
 | `expected_answer` | what a right answer says, in any wording | |
 | `behaviour` | `answer`, `refuse` or `ask_clarifying` | `answer` |
-| `must_include` | words the answer must contain, all of them | |
-| `must_not_include` | words it must not contain | |
-| `rubric` | points a good answer meets, in plain sentences | |
+| `must_include` | words the answer must contain, all of them; a list, or one text | |
+| `must_not_include` | words it must not contain; a list, or one text | |
+| `rubric` | points a good answer meets, in plain sentences, each [required or optional](#required-and-optional-points) | |
 | `turns` | what the user says next, for a longer conversation | |
 | `expected_tools` | what an agent should do; see below | |
 | `reference` | the passage the answer comes from; a source is not required | |
 | `task`, `language`, `difficulty` | used to break down results; difficulty is `easy`, `medium` or `hard` | `general`, `en`, `medium` |
+
+### Required and optional points
+
+Every rubric point is **required** unless you say otherwise: missing one fails the case. A missed
+**optional** point is reported with the judge's reason, but never fails the case.
+
+Start the text with `optional:`, in JSONL, in CSV or on the edit page:
+
+```json
+{"id": "bag-1", "question": "Can I bring a guitar?", "rubric": ["Says it counts as cabin baggage", "optional: Points to customer care"]}
+```
+
+```csv
+id,question,rubric
+bag-1,Can I bring a guitar?,Says it counts as cabin baggage | optional: Points to customer care
+```
+
+In JSONL you can also write a point as an object:
+`{"point": "Points to customer care", "required": false}`.
+
+- `expected_answer` is always required as a whole. If it also mentions the optional thing, leaving that
+  out can still fail the case, so keep optional facts out of `expected_answer`.
+- A case needs at least one thing that is not optional, or there is nothing to pass or fail.
+- Optional points take one more judge request per answer. The estimate includes it.
+
+### Tools
 
 `expected_tools` is a list. Each entry has a `tool`, and may have:
 
@@ -55,8 +81,11 @@ Save CSV files as UTF-8. In Excel, choose "CSV UTF-8".
 | `expected_tools` | the agent's [trace](trace-format.md); **skipped** if your system sends none |
 | `expected_answer`, `rubric`, `reference`, and `refuse` or `ask_clarifying` | a judge model, if you switch it on; otherwise **skipped** |
 
-- A case passes only if every check that ran passes.
+- A case passes only if every check that ran passes. Optional points are the exception.
 - Skipped is never counted as passed.
+- If your system is unavailable (no connection, a timeout, or HTTP 408, 429, 502, 503 or 504), the
+  case is **not answered**. It is listed separately and is not in the pass rate. Any other error, such
+  as HTTP 500 or a reply without an answer, counts as a failure.
 - With `turns`, text checks look at the last answer, and tool checks at the whole conversation.
 - Add `must_include` where you can: it needs no judge, so nothing leaves your computer except the
   question to your own system.
@@ -64,10 +93,10 @@ Save CSV files as UTF-8. In Excel, choose "CSV UTF-8".
 ## After the upload
 
 1. You get a report for every row: what is wrong, and what will be checked. Good rows are saved even if
-   others are refused.
+   others are refused. Rows that are already in the dataset, exactly the same, count as "unchanged".
 2. New cases are **drafts**. Accept, edit or reject them. **Only accepted cases run.**
 3. Uploading an id again updates that case. If it changed, it goes back to draft.
-4. Each run uses a fixed version of the pack, so an old score can always be reproduced.
+4. Each run uses a fixed version of the dataset, so an old score can always be reproduced.
 
-Don't put real personal data in test cases. The report warns about phone numbers, Aadhaar, PAN and
-similar numbers.
+Don't put real personal data in test cases. The report warns about phone numbers, Aadhaar, PAN,
+emails and similar. Emails on `.example`, `.test` and `.invalid` are fine: nobody can own those.

@@ -1,1 +1,0 @@
-export { PictureWheel } from './PictureWheel';
