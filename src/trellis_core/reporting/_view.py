@@ -189,6 +189,8 @@ def optional_missed(report: RunReport) -> list[tuple[CaseResult, str]]:
 
 
 def _missed_reasons(grade: GraderOutcome) -> list[str]:
+    if grade.check:
+        return []  # ready-made checks have a table of their own
     points = grade.result.points
     if points is not None:
         return [p.reason or p.point for p in points if not p.required and p.passed is False]

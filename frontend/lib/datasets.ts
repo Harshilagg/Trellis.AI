@@ -4,7 +4,9 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import type { FormState } from '@/components/dashboard/form';
 import { api, attempt, type Schemas } from '@/lib/api/client';
+import { readChosen } from '@/lib/checks';
 import { plural } from '@/lib/format';
+import { plain } from '@/lib/names';
 import { KINDS, toLines } from '@/lib/upload';
 
 const text = (data: FormData, name: string) => {
@@ -82,6 +84,21 @@ export async function saveVersion(id: string): Promise<FormState> {
   if (saved.error !== undefined) return { error: saved.error };
   revalidatePath('/evals', 'layout');
   return { done: `Saved as version ${saved.data.version}.` };
+}
+
+export async function saveChecks(id: string, _: FormState, data: FormData): Promise<FormState> {
+  const body = readChosen(data);
+  const saved = await attempt(
+    (await api()).PUT('/api/v1/packs/{pack_id}/checks', {
+      params: { path: { pack_id: id } },
+      body,
+    }),
+  );
+  if (saved.error !== undefined) return { error: plain(saved.error) };
+  revalidatePath('/evals', 'layout');
+  return {
+    done: body.length ? `Saved: ${plural(body.length, 'check')} on.` : 'Saved: none is on.',
+  };
 }
 
 export async function removeDataset(id: string): Promise<FormState> {

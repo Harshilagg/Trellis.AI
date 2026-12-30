@@ -82,6 +82,12 @@ function Difference({ diff }: { diff: Schemas['RunComparison'] }) {
           grading, not from your system. Run the earlier release again to be sure.
         </Notice>
       )}
+      {!!diff.counted_differently?.length && (
+        <Notice title="Different ready-made checks count in these two runs">
+          {diff.counted_differently.join(', ')}. A changed result can come from the check, not from
+          your system.
+        </Notice>
+      )}
       <div className="cols">
         <section className="panel stack">
           <h2>Before: {diff.subject_before}</h2>

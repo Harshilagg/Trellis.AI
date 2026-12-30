@@ -47,6 +47,41 @@ function Checks({ grades }: { grades: Schemas['GradeView'][] }) {
   );
 }
 
+function Also({ grades }: { grades: Schemas['GradeView'][] }) {
+  return (
+    <>
+      <h3>Also checked</h3>
+      <div className="scroll">
+        <table className="table">
+          <thead>
+            <tr>
+              <th scope="col">Ready-made check</th>
+              <th scope="col">Result</th>
+              <th scope="col">Why</th>
+            </tr>
+          </thead>
+          <tbody>
+            {grades.map((g) => (
+              <tr key={g.ready}>
+                <td>
+                  {g.name}
+                  <p className="soft">
+                    {g.optional ? 'Shown beside the score' : 'Counts in the score'}
+                  </p>
+                </td>
+                <td>
+                  <Outcome verdict={g.outcome} />
+                </td>
+                <td className="wide soft">{reason(g.reason)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
 export default async function OneAnswer({
   params,
 }: {
@@ -125,7 +160,10 @@ export default async function OneAnswer({
             ) : (
               v.answer != null && <p className="said">{v.answer}</p>
             )}
-            {!!v.grades?.length && <Checks grades={v.grades} />}
+            {v.grades?.some((g) => !g.ready) && (
+              <Checks grades={v.grades.filter((g) => !g.ready)} />
+            )}
+            {v.grades?.some((g) => g.ready) && <Also grades={v.grades.filter((g) => g.ready)} />}
             <Trail trace={v.trace} />
           </section>
         ))}

@@ -49,6 +49,52 @@ The score says how often your system is right. The categories say what goes wron
 - Low retrieval with low accuracy points at the search. Good retrieval with low accuracy points at the model or its
   instructions.
 
+## Also checked: ready-made checks
+
+These checks work on any answer, without anything written in a case. Switch them on for a dataset, or for one run. They
+run as code, so they cost no requests.
+
+| Check | Fails when |
+|---|---|
+| Figures come from a source | an amount, percentage, date or time in the answer is not in the passages, tool results, reference or question |
+| No personal data | the answer gives a phone number, email, UPI, PAN, IFSC or Aadhaar that wasn't in the passages, the reference or the question |
+| Tool rules | the agent breaks one of your rules for its tools |
+| Tools in the right order | the tools a case expects didn't complete in the order it lists them |
+| No repeated calls | the same tool was called with the same values more than 3 times, or the number you set |
+
+- **They are shown beside the score** and don't change it, until you switch on "counts in the score" for a check. Then a failure fails
+  the case, and counts in the check's category.
+- **They can fail a case, but never pass one.** If a case's own checks couldn't decide, it stays "not checked".
+- **"Not checked" says why,** such as a system that shares no steps. **"No case for it"** means that no case has what the check looks
+  at: the order of tools needs a case that expects two or more.
+- When you compare two runs in which different checks count, the page says so.
+
+### What "figures come from a source" can and can't do
+
+- It knows that ₹1,50,000, 1.5 lakh, 150000 and "one lakh fifty thousand" are the same, also in Hindi and Hinglish. 10% and 10 are
+  different. 12/02/2027 is 12 February.
+- **It compares, and doesn't calculate.** A total that your system worked out correctly is reported as not found. So read a few
+  failures before you let this check count.
+- It is not checked if there is no source. If your system shares no steps, or only the names of its passages, a figure that isn't in
+  the reference is "not checked" too: it may stand in a passage nobody can see.
+- In a conversation it looks at the last answer, like the other checks on text.
+
+### Tool rules
+
+| Rule | Example |
+|---|---|
+| Only these tools, or never this tool | only `get_booking` and `change_flight` |
+| A person approves first | `cancel_booking` |
+| At most this often | `change_flight`, once |
+| Limits on a value | `issue_refund`, `amount`: at most 5000, and at most 5000 in total |
+| What has to happen first | `verify_identity` before `issue_refund`, with the same `customer_id` |
+
+- One broken rule fails the check. A value that is missing, or can't be read as a number, breaks its limit.
+- A call that the agent's own checks blocked breaks no rule.
+- "First" means that the first tool succeeded. A call that failed isn't enough.
+- **A total that is over the limit only because of calls that ended in an error is "not checked":** after a timeout nobody knows whether
+  the money went out.
+
 ## Comparing two releases
 
 A comparison uses only cases that both runs asked and answered. It lists what was fixed and what broke, and

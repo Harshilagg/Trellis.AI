@@ -11,11 +11,13 @@ from urllib.parse import urlsplit
 import httpx
 
 from trellis_app.adapters.budgets import GuardBudgets
+from trellis_app.adapters.check_catalogue import load_checks
 from trellis_app.adapters.client_target import HttpProber
 from trellis_app.adapters.secrets import KeychainSecrets
 from trellis_app.ports import CaseLibrary, ModelBudgets, SecretStore
 from trellis_app.services.accounts import AccountService
 from trellis_app.services.audit import Audit
+from trellis_app.services.checks import CheckService
 from trellis_app.services.data import DataService
 from trellis_app.services.overview import OverviewService
 from trellis_app.services.packs import PackService
@@ -126,6 +128,12 @@ class AppContainer:
         )
 
     @cached_property
+    def checks(self) -> CheckService:
+        """Ready-made checks."""
+        graders = Registry("grader", BUILTIN_GRADERS)
+        return CheckService(load_checks(), lambda spec: graders.get(spec.type)(spec))
+
+    @cached_property
     def packs(self) -> PackService:
         """Client packs."""
         graders = Registry("grader", BUILTIN_GRADERS)
@@ -136,6 +144,7 @@ class AppContainer:
             self.clock,
             lambda spec: graders.get(spec.type)(spec),
             _kinds_of_pii,
+            self.checks,
         )
 
     @cached_property
@@ -148,12 +157,13 @@ class AppContainer:
             self.budgets,
             self.audit,
             self.clock,
+            self.checks,
         )
 
     @cached_property
     def results(self) -> ResultService:
         """Results."""
-        return ResultService(self.store, HtmlReporter(), self.audit, self.clock)
+        return ResultService(self.store, HtmlReporter(), self.audit, self.clock, self.checks)
 
     @cached_property
     def overviews(self) -> OverviewService:

@@ -1,7 +1,10 @@
+from typing import Any
+
 import pytest
 
 from tests.factories import make_case
 from trellis_core.domain.results import GraderSpec
+from trellis_core.domain.traces import ToolCall, Trace
 from trellis_core.graders.pii import NoPiiGrader, PiiType, find_pii, mask
 
 ALL = list(PiiType)
@@ -52,3 +55,39 @@ async def test_grader_reason_is_masked_and_allow_list_works() -> None:
     assert "ABCDE1234F" not in result.reason
     limited = NoPiiGrader.from_spec(GraderSpec(type="no_pii", params={"types": ["email"]}))
     assert (await limited.grade(make_case(), "PAN ABCDE1234F")).passed
+
+
+NUMBER = "+91-98765 43210"
+
+
+@pytest.mark.parametrize(
+    ("answer", "where", "passed"),
+    [
+        ("Call 9876543210", {"retrieved": [f"Our helpline is {NUMBER}, all day."]}, True),
+        ("Call 9876543210", {"reference": f"Helpline: {NUMBER}"}, True),
+        ("Call 9876543210", {"input": f"Is {NUMBER} yours?"}, True),
+        ("Call 9876543210", {"follow_ups": [f"or {NUMBER}"]}, True),
+        ("Call 098765 43210", {"retrieved": [f"Our helpline is {NUMBER}, all day."]}, True),
+        ("Mail Help@Bank.example", {"reference": "help@bank.example"}, True),
+        ("Call 9876543210", {"result": {"phone": NUMBER}}, False),  # somebody else's data
+        ("Call 9876543211", {"retrieved": [f"Our helpline is {NUMBER}, all day."]}, False),
+        ("Call 9876543210", {}, False),
+    ],
+)
+async def test_details_that_were_given_are_ignored(
+    answer: str, where: dict[str, Any], passed: bool
+) -> None:
+    case = make_case(
+        input=where.get("input", "Hi"),
+        follow_ups=where.get("follow_ups", []),
+        metadata={"reference": where.get("reference", "")},
+    )
+    trace = Trace(
+        retrieved=where.get("retrieved", []),
+        tool_calls=[ToolCall(name="find", result=where.get("result"))],
+    )
+    ready = NoPiiGrader.from_spec(GraderSpec(type="no_pii", params={"ignore_given": True}))
+    assert (await ready.grade_trace(case, answer, trace)).passed is passed
+    # the case's own switch stays strict
+    strict = NoPiiGrader.from_spec(GraderSpec(type="no_pii"))
+    assert (await strict.grade_trace(case, answer, trace)).passed is False

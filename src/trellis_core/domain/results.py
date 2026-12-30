@@ -93,6 +93,7 @@ class GraderOutcome(Frozen):
     grader: str
     result: GradeResult
     optional: bool = False  # reported, but never decides the verdict
+    check: str = ""  # the ready-made check it belongs to, if it isn't one of the case's own
 
 
 class TokenUsage(Frozen):
@@ -189,16 +190,15 @@ class CaseResult(Frozen):
 
         An unavailable target is not an error of its answers: that case is not answered.
         A case that has not failed but awaits its judge, or left it unsure, is never passed.
+        A ready-made check can fail a case, but not pass one whose own checks decided nothing.
         """
         if self.error is not None:
             return Verdict.NOT_ANSWERED if self.unavailable else Verdict.ERROR
-        decided = [
-            g.result.passed for g in self.grades if g.result.passed is not None and not g.optional
-        ]
-        if not decided:
-            return Verdict.SKIPPED
-        if not all(decided):
+        decided = [g for g in self.grades if g.result.passed is not None and not g.optional]
+        if any(g.result.passed is False for g in decided):
             return Verdict.FAILED
+        if all(g.check for g in decided):
+            return Verdict.SKIPPED
         return Verdict.SKIPPED if self.awaiting_judge or self.unsure else Verdict.PASSED
 
     def failed_grades(self) -> list[GraderOutcome]:

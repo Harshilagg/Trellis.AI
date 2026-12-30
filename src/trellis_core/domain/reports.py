@@ -103,6 +103,16 @@ class RunSummary(Frozen):
         return next((t for t in self.targets if t.target == name), None)
 
 
+class ReadyMadeRow(Frozen):
+    """How one ready-made check went, for a report."""
+
+    name: str
+    metric: str
+    counts: bool  # in the score
+    by_target: dict[str, Stats]
+    failures: list[tuple[str, str, str]] = Field(default_factory=list)  # case, target, reason
+
+
 class RunReport(Frozen):
     """Everything a reporter needs to render a run."""
 
@@ -114,6 +124,7 @@ class RunReport(Frozen):
     case_metadata: dict[str, dict[str, Any]] = Field(default_factory=dict)
     method: list[str] = Field(default_factory=list)  # how it was tested, one point per line
     checked: dict[str, dict[str, Stats]] = Field(default_factory=dict)  # category -> target
+    ready_made: list[ReadyMadeRow] = Field(default_factory=list)
 
 
 class RenderedReport(Frozen):

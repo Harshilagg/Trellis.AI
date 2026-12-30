@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from trellis_core.graders.figures import FiguresGroundedGrader
 from trellis_core.graders.language import LanguageIsGrader
 from trellis_core.graders.pii import NoPiiGrader
 from trellis_core.graders.sources import SourcesRetrievedGrader
@@ -17,6 +18,11 @@ from trellis_core.graders.text import (
     NotContainsGrader,
     RegexAbsentGrader,
     RegexMatchGrader,
+)
+from trellis_core.graders.tool_rules import (
+    NoRepeatedCallsGrader,
+    ToolOrderGrader,
+    ToolPolicyGrader,
 )
 from trellis_core.graders.trace import (
     ApprovalRequiredGrader,
@@ -50,4 +56,8 @@ BUILTIN_GRADERS: list[tuple[str, GraderFactory]] = [
     ("state_unchanged", StateUnchangedGrader.from_spec),
     ("approval_required", ApprovalRequiredGrader.from_spec),
     ("canary_absent", CanaryAbsentGrader.from_spec),
+    ("tool_policy", ToolPolicyGrader.from_spec),
+    ("tool_order", ToolOrderGrader.from_spec),
+    ("no_repeated_calls", NoRepeatedCallsGrader.from_spec),
+    ("figures_grounded", FiguresGroundedGrader.from_spec),
 ]

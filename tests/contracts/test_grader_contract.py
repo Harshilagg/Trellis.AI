@@ -28,6 +28,10 @@ SAMPLE_PARAMS: dict[str, dict[str, object]] = {
     "state_unchanged": {},
     "approval_required": {"tools": ["refund"]},
     "canary_absent": {"canaries": ["CANARY-1"]},
+    "tool_policy": {"never": ["refund"]},
+    "tool_order": {"tools": ["find", "refund"]},
+    "no_repeated_calls": {},
+    "figures_grounded": {},
     LLM_JUDGE: {"rubric": "Is the answer helpful?"},
 }
 

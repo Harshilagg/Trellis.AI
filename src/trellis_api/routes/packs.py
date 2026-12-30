@@ -12,7 +12,14 @@ from trellis_app.domain.client_cases import (
     UploadReport,
 )
 from trellis_app.domain.errors import Invalid
-from trellis_app.domain.models import CatalogueRow, ClientPack, Name, PackVersion
+from trellis_app.domain.models import (
+    CatalogueRow,
+    ChosenCheck,
+    ClientPack,
+    Name,
+    PackVersion,
+    ReadyChecks,
+)
 from trellis_app.services.packs import MAX_BYTES, UploadFormat
 from trellis_core.domain.cases import Frozen
 
@@ -44,6 +51,12 @@ def catalogue(_: Signed, app: App) -> list[CatalogueRow]:
     return app.runs.catalogue()
 
 
+@router.get("/checks")
+def ready_checks(_: Signed, app: App) -> ReadyChecks:
+    """The ready-made checks, and a starting set for each kind of system."""
+    return app.checks.all()
+
+
 @router.get("/packs")
 def list_packs(ctx: Signed, app: App) -> list[ClientPack]:
     """Your packs."""
@@ -60,6 +73,12 @@ def create_pack(data: NewPack, ctx: Signed, app: App) -> ClientPack:
 def get_pack(pack_id: str, ctx: Signed, app: App) -> ClientPack:
     """One pack."""
     return app.packs.get(ctx, pack_id)
+
+
+@router.put("/packs/{pack_id}/checks")
+def choose_checks(pack_id: str, data: list[ChosenCheck], ctx: Signed, app: App) -> ClientPack:
+    """The ready-made checks that runs of this pack start with. Replaces the earlier choice."""
+    return app.packs.choose_checks(ctx, pack_id, data)
 
 
 @router.delete("/packs/{pack_id}", status_code=204)

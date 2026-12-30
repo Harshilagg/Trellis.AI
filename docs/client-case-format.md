@@ -79,6 +79,8 @@ In JSONL you can also write a point as an object:
 | `approval_required: true` | it runs only after a person approved |
 | `category` | (nothing: it names the [category](#categories) these checks count for) |
 
+The order of `expected_tools` matters only if you switch on the ready-made check "Tools in the right order".
+
 ### Sources
 
 `expected_sources` is compared with the passages in the system's [steps](trace-format.md). Upper and lower case don't
@@ -124,6 +126,8 @@ To move a check, name its field in `categories`: `must_include`, `must_not_inclu
 - If your system is unavailable (no connection, a timeout, or HTTP 408, 429, 502, 503 or 504), the
   case is **not answered**. It is listed separately and is not in the pass rate. Any other error, such
   as HTTP 500 or a reply without an answer, counts as a failure.
+- [Ready-made checks](reading-a-score.md#also-checked-ready-made-checks) work on every case without a field here. They are switched
+  on for a dataset or a run.
 - With `turns`, text checks look at the last answer, and tool checks at the whole conversation.
 - Add `must_include` where you can: it needs no judge, so nothing leaves your computer except the
   question to your own system.

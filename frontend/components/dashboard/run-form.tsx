@@ -4,10 +4,12 @@ import Link from 'next/link';
 import { useActionState, useState } from 'react';
 import { Notice } from '@/components/ui/notice';
 import type { components } from '@/lib/api/schema';
+import type { Catalogue, Chosen } from '@/lib/checks';
 import { plural, words } from '@/lib/format';
 import { plain, provider, sentence } from '@/lib/names';
 import { planRun, type PlanState } from '@/lib/runs';
 import { SAMPLE } from '@/lib/sample';
+import { ChecksFields } from './checks';
 import { Field, Submit } from './form';
 
 type Schemas = components['schemas'];
@@ -17,7 +19,14 @@ export interface RunChoices {
   models: Model[]; // only those that can be asked now
   graders: { own: Model | null; sample: Model | null };
   allowed: string[]; // providers that may see the user's data
-  datasets: { id: string; name: string; accepted: number; versions: Schemas['PackVersion'][] }[];
+  datasets: {
+    id: string;
+    name: string;
+    accepted: number;
+    versions: Schemas['PackVersion'][];
+    checks: Chosen[];
+  }[];
+  checks: Catalogue;
   sample: { sector: string; areas: { name: string; cases: number }[] };
 }
 export interface RunStart {
@@ -71,7 +80,7 @@ function EstimateView({ estimate: e }: { estimate: Schemas['Estimate'] }) {
 }
 
 export function RunForm({ choices, start }: { choices: RunChoices; start: RunStart }) {
-  const { systems, models, graders, allowed, datasets, sample } = choices;
+  const { systems, models, graders, allowed, datasets, sample, checks } = choices;
   const [state, send] = useActionState<PlanState, FormData>(planRun, { turn: 0 });
   const [compare, setCompare] = useState(start.compare);
   const [dataset, setDataset] = useState(start.dataset === 'sample' ? '' : start.dataset);
@@ -81,6 +90,7 @@ export function RunForm({ choices, start }: { choices: RunChoices; start: RunSta
 
   const own = !compare || Boolean(dataset);
   const grader = own ? graders.own : graders.sample;
+  const used = datasets.find((d) => d.id === dataset.split('@')[0]);
   const barred = own && grader && !allowed.includes(grader.provider);
   const total = sample.areas.reduce((sum, a) => sum + a.cases, 0);
   return (
@@ -272,6 +282,12 @@ export function RunForm({ choices, start }: { choices: RunChoices; start: RunSta
             The grader reads your questions and answers. Allow the provider first.
           </Notice>
         )}
+      </fieldset>
+
+      <fieldset>
+        <legend>Ready-made checks</legend>
+        {/* a new dataset brings its own */}
+        <ChecksFields key={used?.id ?? ''} catalogue={checks} chosen={used?.checks ?? []} folded />
       </fieldset>
 
       <details>

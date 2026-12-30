@@ -53,6 +53,9 @@ A trace that breaks the format is an error for that case, never a pass.
 **No trace?** Every check on the answer still works. Checks on tools, approvals and state are
 reported as *skipped*, never as passed. `canary_absent` still fails if the answer leaks a canary.
 
+**Share texts and results, not only names.** The ready-made check "Figures come from a source" reads the `text` of passages and the
+`result` of tools. If a figure isn't found and one of them is missing, the check is reported as *not checked*.
+
 **A tool that failed.** Give its `error`. The result then says "quote_change was called once, failed with: ..." with
 your text, so don't put personal data in it. If an expected tool never ran, the result is one line, which also says how
 many checks of its arguments were skipped.
@@ -65,4 +68,8 @@ many checks of its arguments were skipped.
 | `state_unchanged` | the data, or the named parts of it, is the same as before |
 | `approval_required` | the risky tools ran only with approval |
 | `canary_absent` | a planted secret is not in the answer or in what was sent to tools |
+| `tool_policy` | no rule for the tools was broken: `only`, `never`, `approval`, `at_most`, `limits`, `before` |
+| `tool_order` | the named tools completed in this order; others in between are fine |
+| `no_repeated_calls` | no tool was called more than `limit` times (3) with the same values; `ignore` leaves tools out |
+| `figures_grounded` | every figure in the answer is in the passages, tool results, reference or question |
 | `sources_retrieved` | every expected source is among the `retrieved` passages; a list with no passages fails |

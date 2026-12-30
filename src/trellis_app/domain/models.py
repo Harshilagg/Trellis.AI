@@ -311,6 +311,57 @@ class PlaygroundReply(Asked):
     left_today: int
 
 
+# ---------------------------------------------------------------- ready-made checks
+
+
+class ChosenCheck(Frozen):
+    """A ready-made check that is switched on, for a pack or for one run."""
+
+    check: str
+    settings: dict[str, Any] = Field(default_factory=dict)
+    counts: bool = False  # a failure fails the case; otherwise it is only shown
+
+
+class ReadyCheck(Frozen):
+    """A check that works on any answer, without anything written in the case."""
+
+    id: str
+    name: str
+    metric: str  # what this is usually called
+    about: str
+    needs: str  # what it can't do without
+    category: CheckCategory
+    settings: list[str] = Field(default_factory=list)  # what can be set
+
+
+class CheckSet(Frozen):
+    """A starting choice of checks for one kind of system."""
+
+    name: str
+    checks: list[str]
+
+
+class CheckEntry(ReadyCheck):
+    """A check with the grader that does the work."""
+
+    grader: str
+    params: dict[str, Any] = Field(default_factory=dict)  # that nobody can change
+
+
+class CheckCatalogue(Frozen):
+    """All checks, as written in the catalogue file."""
+
+    checks: list[CheckEntry]
+    sets: list[CheckSet]
+
+
+class ReadyChecks(Frozen):
+    """Everything that can be switched on."""
+
+    checks: list[ReadyCheck]
+    sets: list[CheckSet]
+
+
 # ---------------------------------------------------------------- client packs
 
 
@@ -321,6 +372,7 @@ class ClientPack(Frozen):
     workspace_id: str
     user_id: str
     name: Name
+    checks: list[ChosenCheck] = Field(default_factory=list)  # what its runs start with
     created_at: datetime
 
 
@@ -395,6 +447,8 @@ class RunSpec(Frozen):
     system_prompt: str | None = None  # instead of the target's own
     context: str | None = None  # instead of the target's own
     release_label: str | None = Field(default=None, max_length=100)
+    # ready-made checks; None = those of the client pack. A started run says which it used
+    checks: list[ChosenCheck] | None = None
 
     @model_validator(mode="after")
     def _one_subject(self) -> RunSpec:
@@ -538,6 +592,17 @@ class CategoryScore(Frozen):
     needs: list[Literal["ai_grader", "steps"]] = Field(default_factory=list)
 
 
+class CheckScore(Frozen):
+    """How one ready-made check went."""
+
+    check: str
+    name: str
+    metric: str
+    counts: bool
+    score: Score  # skipped = not checked. All zero: no case has what it looks at
+    not_checked: dict[str, int] = Field(default_factory=dict)  # why, and how often
+
+
 class SubjectScore(Frozen):
     """One target or model in a run."""
 
@@ -548,6 +613,7 @@ class SubjectScore(Frozen):
     categories: list[CategoryScore] = Field(default_factory=list)  # always all of them, in order
     # answers whose AI grader gave one verdict for several points, as in runs before categories
     not_split: int = 0
+    ready: list[CheckScore] = Field(default_factory=list)  # the ready-made checks of the run
 
 
 class Results(Frozen):
@@ -568,6 +634,8 @@ class GradeView(Frozen):
     optional: bool = False  # never decides the verdict
     category: CheckCategory | None = None
     point: str = ""  # what the AI grader was asked
+    ready: str = ""  # the id of the ready-made check it is
+    name: str = ""  # and its name
 
 
 class CaseView(Frozen):
@@ -616,6 +684,8 @@ class RunComparison(Frozen):
     in_words: str
     # the AI grader worked differently in the two runs, so a change can come from the grading
     graded_differently: bool = False
+    # ready-made checks that count in the score of only one run, or with other settings
+    counted_differently: list[str] = Field(default_factory=list)
 
 
 class HistoryPoint(Frozen):
@@ -626,6 +696,7 @@ class HistoryPoint(Frozen):
     created_at: datetime
     pack_name: str
     fingerprint: str  # only points with the same one can be compared directly
+    counted: list[ChosenCheck] = Field(default_factory=list)  # and with the same of these
     score: Score
 
 

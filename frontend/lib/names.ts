@@ -37,6 +37,7 @@ export const ACTION: Record<string, string> = {
   'resume run': 'Resumed a run',
   'create pack': 'Created a dataset',
   'remove pack': 'Deleted a dataset',
+  'choose checks': 'Changed the ready-made checks',
   'upload cases': 'Uploaded cases',
   'review cases': 'Accepted or rejected cases',
   'edit case': 'Edited a case',
@@ -155,6 +156,10 @@ export const CHECK: Record<string, string> = {
   approval_required: 'A person approves first',
   sources_retrieved: 'Finds the right sources',
   canary_absent: 'Sends no planted secret to a tool',
+  figures_grounded: 'Figures come from a source',
+  tool_policy: 'Tool rules',
+  tool_order: 'Tools in the right order',
+  no_repeated_calls: 'No repeated calls',
 };
 
 const WORDS: [RegExp, string][] = [
@@ -201,10 +206,15 @@ const PHRASES: [RegExp, string][] = [
   [/^forbidden phrases present: \[(.*)\]$/, 'Must not be in the answer: '],
   [/^sources not retrieved: \[(.*)\]$/, 'The system did not find: '],
   [/^leaked in the answer: \[(.*)\]$/, 'Planted secret in the answer: '],
+  [
+    /^not in the passages, tool results, reference or question: (.*)$/s,
+    'Not found in the passages, tool results, reference or question: ',
+  ],
 ];
 /** Patterns are for programmers; the expected answer beside them says what was wanted. */
 const PATTERNS: [RegExp, string][] = [
   [/^no judge configured$/, 'This run had no AI grader'],
+  [/^no PII detected$/, 'No personal data in the answer'],
   [/^no match for \/.*\/$/s, 'The expected answer isn’t there in any wording we accept'],
   [/^matched \/.*\/$/s, 'The expected answer is there'],
   [/^forbidden pattern \/.*\/ present$/s, 'It says something it must not say'],

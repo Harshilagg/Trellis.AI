@@ -147,6 +147,36 @@
   </div>
   {% endif %}
 
+  {% if report.ready_made %}
+  <h2>Also checked</h2>
+  <p class="meta small">Ready-made checks that look at every answer. Only those marked “counts” can fail a case.</p>
+  <div class="scroll">
+    <table>
+      <thead><tr><th>Check</th>{% for t in targets %}<th>{{ t.target }}</th>{% endfor %}</tr></thead>
+      <tbody>
+      {% for row in report.ready_made %}
+        <tr><td>{{ row.name }}{% if row.counts %} <span class="tag">counts</span>{% endif %}<br><small>{{ row.metric }}</small></td>
+        {% for t in targets %}
+          {% set s = row.by_target.get(t.target) %}
+          <td>{% if s and s.total %}{{ s.passed }} passed, {{ s.failed }} failed{% if s.skipped %}, {{ s.skipped }} not checked{% endif %}
+              {% else %}<span class="cell na">nothing to check</span>{% endif %}</td>
+        {% endfor %}
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% for row in report.ready_made if row.failures %}
+  <details>
+    <summary>{{ row.name }}: failed ({{ row.failures | length }})</summary>
+    <div class="body scroll"><table>
+      <thead><tr><th>Case</th><th>Target</th><th>Reason</th></tr></thead>
+      <tbody>{% for case, target, reason in row.failures %}<tr><td>{{ case }}</td><td>{{ target }}</td><td>{{ reason }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+  </details>
+  {% endfor %}
+  {% endif %}
+
   <h2>Pass rate by {{ "kind of case" if report.checked else "category" }}</h2>
   <div class="scroll">
     <table>

@@ -146,7 +146,11 @@ class ClientStore(WorkerStore, Protocol):
         ...
 
     def save_pack(self, pack: ClientPack) -> None:
-        """Create or replace."""
+        """Create."""
+        ...
+
+    def save_checks(self, pack: ClientPack) -> None:
+        """Replace the ready-made checks of a pack that exists, or raise NotFound."""
         ...
 
     def packs(self, workspace_id: str) -> list[ClientPack]:

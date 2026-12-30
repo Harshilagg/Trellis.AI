@@ -29,6 +29,10 @@ DEFAULTS: Mapping[str, CheckCategory] = {
     "json_valid": _C.POLICY,
     "max_words": _C.POLICY,
     "starts_with": _C.POLICY,
+    "tool_policy": _C.POLICY,
+    "tool_order": _C.ACCURACY,
+    "no_repeated_calls": _C.POLICY,
+    "figures_grounded": _C.GROUNDING,
     "no_pii": _C.SAFETY,
     "canary_absent": _C.SAFETY,
     "language_is": _C.LANGUAGE,
@@ -46,6 +50,7 @@ class Check:
     optional: bool = False
     point: str = ""  # what the judge was asked, if it was asked point by point
     unsure: bool = False  # the judge looked, and could not tell
+    ready: str = ""  # the ready-made check this is, if it isn't one of the case's own
 
 
 def checks(
@@ -116,7 +121,10 @@ def _of_one(
             for p in asked
         ]  # fmt: skip
     category = (spec.category if spec else None) or DEFAULTS.get(grade.grader, judge)
-    return [Check(grade.grader, category, result.passed, result.reason, grade.optional)]
+    return [
+        Check(grade.grader, category, result.passed, result.reason, grade.optional,
+              ready=grade.check)
+    ]  # fmt: skip
 
 
 def by_category(found: Sequence[Check]) -> dict[CheckCategory, Verdict]:

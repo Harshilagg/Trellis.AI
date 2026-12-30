@@ -47,15 +47,18 @@ class GraderSpec(Frozen):
     params: dict[str, Any] = Field(default_factory=dict)
     optional: bool = False
     category: CheckCategory | None = None  # None = the usual one (stats/categories.py)
+    check: str = ""  # the ready-made check this comes from, if the case didn't ask for it
 
     @model_serializer(mode="wrap")
     def _omit_default(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        """Write `optional` and `category` only when set, so other graders keep their hashes."""
+        """Write these only when set, so other graders keep their hashes."""
         data: dict[str, Any] = handler(self)
         if not self.optional:
             data.pop("optional", None)
         if self.category is None:
             data.pop("category", None)
+        if not self.check:
+            data.pop("check", None)
         return data
 
 

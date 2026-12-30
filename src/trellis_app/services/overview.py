@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from trellis_app.domain.models import (
     OPEN_STATES,
     AuditEvent,
+    ChosenCheck,
     Context,
     HistoryPoint,
     Overview,
@@ -93,14 +94,18 @@ def _is_about(event: AuditEvent, target_id: str, name: str) -> bool:
     return name in (event.detail.get("target"), event.detail.get("subjects"))
 
 
+def _measures(point: HistoryPoint) -> tuple[str, list[ChosenCheck]]:
+    return point.fingerprint, sorted(point.counted, key=lambda c: c.check)
+
+
 def _first_open(runs: Sequence[RunView]) -> RunView | None:
     return next((r for r in runs if r.progress.state in OPEN_STATES), None)
 
 
 def _last_two(history: Sequence[HistoryPoint]) -> tuple[HistoryPoint | None, HistoryPoint | None]:
-    """The latest score, and the one before it that asked the same cases."""
+    """The latest score, and the one before it with the same cases and the same scoring."""
     if not history:
         return None, None
     latest = history[-1]
-    same = [p for p in history[:-1] if p.fingerprint == latest.fingerprint]
+    same = [p for p in history[:-1] if _measures(p) == _measures(latest)]
     return latest, same[-1] if same else None

@@ -349,6 +349,16 @@ class SqliteClientStore:
         except sqlite3.IntegrityError:
             raise Conflict(f"there is already a pack called {pack.name!r}") from None
 
+    def save_checks(self, pack: ClientPack) -> None:
+        """See the port."""
+        with self._tx() as db:
+            changed = db.execute(
+                "UPDATE packs SET body = ? WHERE workspace_id = ? AND id = ?",
+                (pack.model_dump_json(), pack.workspace_id, pack.id),
+            )
+            if changed.rowcount != 1:
+                raise NotFound("no such pack")
+
     def packs(self, workspace_id: str) -> list[ClientPack]:
         """See the port."""
         return self._bodies(

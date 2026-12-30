@@ -280,6 +280,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ready Checks
+         * @description The ready-made checks, and a starting set for each kind of system.
+         */
+        get: operations["ready_checks_api_v1_checks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/packs": {
         parameters: {
             query?: never;
@@ -323,6 +343,26 @@ export interface paths {
          * @description Delete a pack and its cases.
          */
         delete: operations["remove_pack_api_v1_packs__pack_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/packs/{pack_id}/checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Choose Checks
+         * @description The ready-made checks that runs of this pack start with. Replaces the earlier choice.
+         */
+        put: operations["choose_checks_api_v1_packs__pack_id__checks_put"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -979,6 +1019,52 @@ export interface components {
          */
         CheckCategory: "accuracy" | "grounding" | "completeness" | "retrieval" | "policy" | "safety" | "language";
         /**
+         * CheckScore
+         * @description How one ready-made check went.
+         */
+        CheckScore: {
+            /** Check */
+            check: string;
+            /** Name */
+            name: string;
+            /** Metric */
+            metric: string;
+            /** Counts */
+            counts: boolean;
+            score: components["schemas"]["Score"];
+            /** Not Checked */
+            not_checked?: {
+                [key: string]: number;
+            };
+        };
+        /**
+         * CheckSet
+         * @description A starting choice of checks for one kind of system.
+         */
+        CheckSet: {
+            /** Name */
+            name: string;
+            /** Checks */
+            checks: string[];
+        };
+        /**
+         * ChosenCheck
+         * @description A ready-made check that is switched on, for a pack or for one run.
+         */
+        ChosenCheck: {
+            /** Check */
+            check: string;
+            /** Settings */
+            settings?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Counts
+             * @default false
+             */
+            counts: boolean;
+        };
+        /**
          * ClientCase
          * @description One row of an upload.
          */
@@ -1054,6 +1140,8 @@ export interface components {
             user_id: string;
             /** Name */
             name: string;
+            /** Checks */
+            checks?: components["schemas"]["ChosenCheck"][];
             /**
              * Created At
              * Format: date-time
@@ -1214,6 +1302,16 @@ export interface components {
              * @default
              */
             point: string;
+            /**
+             * Ready
+             * @default
+             */
+            ready: string;
+            /**
+             * Name
+             * @default
+             */
+            name: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1238,6 +1336,8 @@ export interface components {
             pack_name: string;
             /** Fingerprint */
             fingerprint: string;
+            /** Counted */
+            counted?: components["schemas"]["ChosenCheck"][];
             score: components["schemas"]["Score"];
         };
         /**
@@ -1478,6 +1578,35 @@ export interface components {
             question: string;
         };
         /**
+         * ReadyCheck
+         * @description A check that works on any answer, without anything written in the case.
+         */
+        ReadyCheck: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Metric */
+            metric: string;
+            /** About */
+            about: string;
+            /** Needs */
+            needs: string;
+            category: components["schemas"]["CheckCategory"];
+            /** Settings */
+            settings?: string[];
+        };
+        /**
+         * ReadyChecks
+         * @description Everything that can be switched on.
+         */
+        ReadyChecks: {
+            /** Checks */
+            checks: components["schemas"]["ReadyCheck"][];
+            /** Sets */
+            sets: components["schemas"]["CheckSet"][];
+        };
+        /**
          * Report
          * @description An exported report.
          */
@@ -1655,6 +1784,8 @@ export interface components {
              * @default false
              */
             graded_differently: boolean;
+            /** Counted Differently */
+            counted_differently?: string[];
         };
         /**
          * RunSpec
@@ -1686,6 +1817,8 @@ export interface components {
             context?: string | null;
             /** Release Label */
             release_label?: string | null;
+            /** Checks */
+            checks?: components["schemas"]["ChosenCheck"][] | null;
         };
         /**
          * RunView
@@ -1759,6 +1892,8 @@ export interface components {
              * @default 0
              */
             not_split: number;
+            /** Ready */
+            ready?: components["schemas"]["CheckScore"][];
         };
         /**
          * SystemSummary
@@ -2538,6 +2673,26 @@ export interface operations {
             };
         };
     };
+    ready_checks_api_v1_checks_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadyChecks"];
+                };
+            };
+        };
+    };
     list_packs_api_v1_packs_get: {
         parameters: {
             query?: never;
@@ -2639,6 +2794,41 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    choose_checks_api_v1_packs__pack_id__checks_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pack_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChosenCheck"][];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientPack"];
+                };
             };
             /** @description Validation Error */
             422: {

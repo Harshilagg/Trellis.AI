@@ -25,7 +25,7 @@ def grade(kind: str, result: GradeResult, **more: bool) -> GraderOutcome:
 
 def test_every_code_check_has_a_category() -> None:
     assert DEFAULTS.keys() == {name for name, _ in BUILTIN_GRADERS}
-    assert set(DEFAULTS.values()) == set(C) - {C.GROUNDING, C.COMPLETENESS}  # those need a judge
+    assert set(DEFAULTS.values()) == set(C) - {C.COMPLETENESS}  # that needs a judge
 
 
 @pytest.mark.parametrize(

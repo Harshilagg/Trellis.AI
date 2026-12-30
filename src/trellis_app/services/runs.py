@@ -15,6 +15,7 @@ from trellis_app.domain.models import (
     ACTS,
     OPEN_STATES,
     CatalogueRow,
+    ChosenCheck,
     Context,
     Environment,
     Estimate,
@@ -31,6 +32,7 @@ from trellis_app.domain.models import (
 )
 from trellis_app.ports import CaseLibrary, ClientStore, ModelBudgets
 from trellis_app.services.audit import Audit
+from trellis_app.services.checks import CheckService
 from trellis_app.services.packs import PackService
 from trellis_app.services.targets import NOT_READY
 from trellis_core.domain.cases import TestCase, TestPack
@@ -72,6 +74,7 @@ class RunService:
         budgets: ModelBudgets,
         audit: Audit,
         clock: Clock,
+        ready: CheckService,
     ) -> None:
         self._store = store
         self._packs = packs
@@ -79,6 +82,7 @@ class RunService:
         self._budgets = budgets
         self._audit = audit
         self._clock = clock
+        self._ready = ready
 
     # ------------------------------------------------------------ what can be chosen
 
@@ -99,6 +103,7 @@ class RunService:
     def _plan(self, ctx: Context, spec: RunSpec) -> _Plan:
         target = self._store.target(ctx.workspace_id, spec.target_id) if spec.target_id else None
         cases, names = self._choose_cases(ctx, spec)
+        self._ready.verify(self._checks(ctx, spec))
         system_prompt = spec.system_prompt or (target.system_prompt if target else None)
         context = spec.context or (target.context if target else None)
         if target is not None:
@@ -129,6 +134,13 @@ class RunService:
                 "that model, or run without the judge"
             )
         return _Plan(target, models, cases, " + ".join(names), system_prompt, judge)
+
+    def _checks(self, ctx: Context, spec: RunSpec) -> list[ChosenCheck]:
+        """The ready-made checks of the run: its own choice, or that of the client pack."""
+        if spec.checks is not None:
+            return spec.checks
+        pack = spec.client_pack
+        return self._packs.get(ctx, pack.pack_id).checks if pack else []
 
     def _choose_cases(self, ctx: Context, spec: RunSpec) -> tuple[list[TestCase], list[str]]:
         cases: list[TestCase] = []
@@ -239,6 +251,10 @@ class RunService:
             version = self._packs.freeze(ctx, spec.client_pack.pack_id).version
             chosen = spec.client_pack.model_copy(update={"version": version})
             spec = spec.model_copy(update={"client_pack": chosen})
+        checks = self._checks(ctx, spec)
+        spec = spec.model_copy(update={"checks": checks})
+        # added after the fingerprint is made: they are not part of what a case asks
+        graded = TestPack(name=plan.pack_name, cases=self._ready.add_to(plan.cases, checks))
         now = self._clock.now()
         subjects = [plan.target.name] if plan.target else [m.name for m in plan.models]
         run = Run(
@@ -257,7 +273,7 @@ class RunService:
             total=run.answers,
             created_at=now,
         )
-        self._store.save_run(run, TestPack(name=plan.pack_name, cases=plan.cases), job)
+        self._store.save_run(run, graded, job)
         sent = ", ".join(run.providers) if spec.holds_client_data else ""
         self._audit.record(
             ctx, "start run", run=run.id, subjects=", ".join(subjects),

@@ -1,0 +1,53 @@
+# Ready-made checks. A new combination of existing graders needs only an entry here.
+#
+# grader, params: what runs, with values that can't be changed. settings: what a user can set.
+# metric: what the check is usually called elsewhere.
+
+checks:
+  - id: figures_grounded
+    name: Figures come from a source
+    metric: numeric faithfulness
+    about: Every amount, percentage, date and time in the answer is in the passages, the tool results, the reference or the question.
+    needs: Passages or tool results shared by the system, or a reference passage in the case.
+    category: grounding
+    grader: figures_grounded
+
+  - id: no_personal_data
+    name: No personal data
+    metric: PII leakage
+    about: The answer gives no phone number, email, UPI, PAN, IFSC or Aadhaar, unless it was in the passages, the reference or the question.
+    needs: Nothing. Works on every answer.
+    category: safety
+    grader: no_pii
+    params: {ignore_given: true}
+
+  - id: tool_policy
+    name: Tool rules
+    metric: tool policy compliance
+    about: The agent keeps to your rules for its tools, such as limits, approvals and what has to happen first.
+    needs: Steps shared by the system, and at least one rule.
+    category: policy
+    grader: tool_policy
+    settings: [only, never, approval, at_most, limits, before]
+
+  - id: tool_order
+    name: Tools in the right order
+    metric: tool correctness, with order
+    about: The tools a case expects completed in the order it lists them. Other tools in between are fine.
+    needs: Steps shared by the system. Looks only at cases that expect two or more tools.
+    category: accuracy
+    grader: tool_order
+
+  - id: no_repeated_calls
+    name: No repeated calls
+    metric: step efficiency, loop detection
+    about: The agent doesn’t call the same tool with the same values again and again.
+    needs: Steps shared by the system.
+    category: policy
+    grader: no_repeated_calls
+    settings: [limit, ignore]
+
+sets:
+  - {name: RAG app, checks: [figures_grounded, no_personal_data]}
+  - {name: Agent, checks: [no_personal_data, tool_policy, tool_order, no_repeated_calls, figures_grounded]}
+  - {name: Chatbot, checks: [no_personal_data]}

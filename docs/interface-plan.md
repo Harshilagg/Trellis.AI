@@ -1,5 +1,14 @@
 # Interface plan
 
+> **State on 30 December 2026.** This is the long-term list. Each task now gets its own plan in [plans/](plans/).
+>
+> - **Built:** steps 1 to 5 (website, both apps, every Evals screen, the API on its own port), B1 (seven categories), clearer tool
+>   results, and "Reset before each run".
+> - **Current task:** [ready-made checks](plans/ready-made-checks.md). Its code checks are built and cover the tool rules of S7. Its
+>   AI-graded checks are not.
+> - **Not built:** B2 (outcomes and overruling), B3 (check templates), B8 (your own models), B9 (new report sections), and the rest of
+>   S1 to S19 in section 9.
+
 A public website, and one app per product, built on the API that exists today. Section 8 records the
 decisions.
 

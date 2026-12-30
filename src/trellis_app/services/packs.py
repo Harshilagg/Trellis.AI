@@ -28,6 +28,7 @@ from trellis_app.domain.client_cases import (
 from trellis_app.domain.errors import Conflict, Invalid, NotFound
 from trellis_app.domain.models import (
     OPEN_STATES,
+    ChosenCheck,
     ClientPack,
     Context,
     PackVersion,
@@ -35,6 +36,7 @@ from trellis_app.domain.models import (
 )
 from trellis_app.ports import ClientStore
 from trellis_app.services.audit import Audit
+from trellis_app.services.checks import CheckService
 from trellis_core.domain.cases import GraderSpec, TestCase
 from trellis_core.domain.errors import TrellisError
 from trellis_core.ports.evaluation import Clock, Grader
@@ -55,12 +57,14 @@ class PackService:
         clock: Clock,
         build_grader: Callable[[GraderSpec], Grader],
         find_pii: PiiFinder,
+        ready: CheckService,
     ) -> None:
         self._store = store
         self._audit = audit
         self._clock = clock
         self._build_grader = build_grader
         self._find_pii = find_pii
+        self._ready = ready
 
     def all(self, ctx: Context) -> list[ClientPack]:
         """All packs."""
@@ -81,6 +85,19 @@ class PackService:
         )
         self._store.save_pack(pack)
         self._audit.record(ctx, "create pack", pack=name)
+        return pack
+
+    def choose_checks(self, ctx: Context, pack_id: str, checks: list[ChosenCheck]) -> ClientPack:
+        """Switch ready-made checks on or off. Runs that were started keep theirs."""
+        self._ready.verify(checks)
+        pack = self.get(ctx, pack_id).model_copy(update={"checks": checks})
+        self._store.save_checks(pack)
+        self._audit.record(
+            ctx,
+            "choose checks",
+            pack=pack.name,
+            checks=", ".join(self._ready.about(c.check).name for c in checks),
+        )
         return pack
 
     def remove(self, ctx: Context, pack_id: str) -> None:

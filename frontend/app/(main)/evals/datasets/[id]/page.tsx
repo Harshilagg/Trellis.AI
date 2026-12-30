@@ -1,12 +1,13 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { CaseReview } from '@/components/dashboard/case-review';
+import { ChecksFields } from '@/components/dashboard/checks';
 import { Filter, Pages } from '@/components/dashboard/filter';
 import { ActionForm, Submit } from '@/components/dashboard/form';
 import { Title } from '@/components/dashboard/title';
 import { Upload } from '@/components/dashboard/upload';
 import { api, read } from '@/lib/api/client';
-import { removeDataset, saveVersion } from '@/lib/datasets';
+import { removeDataset, saveChecks, saveVersion } from '@/lib/datasets';
 import { plural, when } from '@/lib/format';
 import { STATUS } from '@/lib/names';
 import { one, paged, type QueryProps } from '@/lib/paging';
@@ -19,10 +20,11 @@ export default async function Dataset({ params, searchParams }: SystemProps & Qu
   const query = await searchParams;
   const client = await api();
   const path = { params: { path: { pack_id: id } } };
-  const [dataset, cases, versions] = await Promise.all([
+  const [dataset, cases, versions, catalogue] = await Promise.all([
     read(client.GET('/api/v1/packs/{pack_id}', path)),
     read(client.GET('/api/v1/packs/{pack_id}/cases', path)),
     read(client.GET('/api/v1/packs/{pack_id}/versions', path)),
+    read(client.GET('/api/v1/checks')),
   ]);
   const base = `/evals/datasets/${id}`;
   const count = (status: string) => cases.filter((c) => c.status === status).length;
@@ -75,6 +77,20 @@ export default async function Dataset({ params, searchParams }: SystemProps & Qu
           </section>
         )}
         <Upload id={id} first={!cases.length} />
+        <section className="panel stack" id="checks">
+          <h2>Ready-made checks</h2>
+          <p className="soft">
+            They work on any answer, without anything written in a case, and cost no requests. A new
+            run starts with the ones switched on here. Results are shown beside the score, unless
+            you let a check count: then a failure fails the answer.
+          </p>
+          <ActionForm action={saveChecks.bind(null, id)}>
+            <ChecksFields catalogue={catalogue} chosen={dataset.checks ?? []} />
+            <div>
+              <Submit busy="Saving">Save the checks</Submit>
+            </div>
+          </ActionForm>
+        </section>
         {cases.length > 0 && (
           <section className="panel stack">
             <h2>Versions</h2>

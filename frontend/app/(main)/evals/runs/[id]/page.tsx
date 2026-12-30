@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { Categories } from '@/components/dashboard/categories';
 import { Filter, Pages } from '@/components/dashboard/filter';
 import { ActionForm, Submit } from '@/components/dashboard/form';
+import { ReadyScores } from '@/components/dashboard/ready-scores';
 import { Refresh } from '@/components/dashboard/refresh';
 import { RunProgress } from '@/components/dashboard/run-progress';
 import { Title } from '@/components/dashboard/title';
@@ -162,17 +163,28 @@ function Breakdown({ subject, named }: { subject: Schemas['SubjectScore']; named
 }
 
 type Category = Schemas['CheckCategory'];
-/** What went wrong, each reason once. With a category, only its checks. */
-const why = (c: Schemas['CaseView'], category?: Category) =>
+/** How an answer did on one ready-made check. */
+const ready = (c: Schemas['CaseView'], check: string) => c.grades?.find((g) => g.ready === check);
+
+/** What went wrong, each reason once. With a category or a ready-made check, only its reasons. */
+const why = (c: Schemas['CaseView'], category?: Category, check?: string) =>
   c.error
     ? [plain(c.error)]
     : [
         ...new Set(
           (c.grades ?? [])
-            .filter((g) => g.outcome !== 'passed' && (!category || g.category === category))
+            .filter(
+              (g) =>
+                check
+                  ? g.ready === check
+                  : g.outcome !== 'passed' &&
+                    (!category || g.category === category) &&
+                    !(g.ready && g.optional), // shown beside the score, not as a reason for it
+            )
             .map(
               (g) =>
-                (g.optional ? 'Optional point: ' : '') + (reason(g.reason) || asked(g.point ?? '')),
+                (g.optional && !g.ready ? 'Optional point: ' : '') +
+                (reason(g.reason) || asked(g.point ?? '')),
             ),
         ),
       ];
@@ -202,15 +214,18 @@ export default async function RunResults({ params, searchParams }: SystemProps &
   const many = run.subjects.length > 1;
   const named = one(query, 'category');
   const category = named in CATEGORY ? (named as Category) : undefined;
-  // with a category, an answer's result is how it did there
-  const outcome = (c: Schemas['CaseView']) => (category ? c.categories?.[category] : c.verdict);
+  const check = subjects[0]?.ready?.find((r) => r.check === one(query, 'check'));
+  // with a category or a check, an answer's result is how it did there
+  const outcome = (c: Schemas['CaseView']) =>
+    check ? ready(c, check.check)?.outcome : category ? c.categories?.[category] : c.verdict;
+  const part = check || category;
   const chosen = answers.filter(outcome);
-  const kinds = Object.entries(SHOW).filter(([key]) => !category || key !== 'not_answered');
+  const kinds = Object.entries(SHOW).filter(([key]) => !part || key !== 'not_answered');
   const count = (key: string) =>
-    category
+    part
       ? chosen.filter((c) => outcome(c) === key).length
       : subjects.reduce((sum, s) => sum + (SHOW[key]?.count(s.overall) ?? 0), 0);
-  const only = category ? `category=${category}&` : '';
+  const only = check ? `check=${check.check}&` : category ? `category=${category}&` : '';
   const wanted = one(query, 'show');
   // the failures first: they are what a reader can act on
   const show = wanted in SHOW || wanted === 'all' ? wanted : count('failed') ? 'failed' : 'all';
@@ -247,17 +262,28 @@ export default async function RunResults({ params, searchParams }: SystemProps &
         {results?.subjects.some((s) => s.overall.decided + s.overall.skipped > 0) && (
           <Categories
             subjects={subjects}
-            chosen={category ?? ''}
+            chosen={check ? '' : (category ?? '')}
             href={(name) => `${base}?category=${name}#answers`}
           />
         )}
+        <ReadyScores
+          subjects={subjects}
+          chosen={check?.check ?? ''}
+          href={(id) => `${base}?check=${id}#answers`}
+        />
         {results && (
           <section className="panel stack" id="answers">
             <div className="panel-head">
-              <h2>{category ? `Answers: ${CATEGORY[category].name.toLowerCase()}` : 'Answers'}</h2>
-              {category && (
+              <h2>
+                {check
+                  ? `Answers: ${check.name}`
+                  : category
+                    ? `Answers: ${CATEGORY[category].name.toLowerCase()}`
+                    : 'Answers'}
+              </h2>
+              {part && (
                 <Link className="link" href={`${base}#answers`} scroll={false}>
-                  Show all categories
+                  Show all answers
                 </Link>
               )}
             </div>
@@ -298,7 +324,7 @@ export default async function RunResults({ params, searchParams }: SystemProps &
                           <Outcome verdict={outcome(c) ?? c.verdict} />
                         </td>
                         <td className="wide soft">
-                          {why(c, category).map((text, n) => (
+                          {why(c, category, check?.check).map((text, n) => (
                             <p key={n}>{short(text)}</p>
                           ))}
                         </td>

@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import type { FormState } from '@/components/dashboard/form';
 import { api, attempt, type Schemas } from '@/lib/api/client';
+import { readChosen } from '@/lib/checks';
 
 const text = (data: FormData, name: string) => String(data.get(name) ?? '').trim();
 const texts = (data: FormData, name: string) => data.getAll(name).map(String).filter(Boolean);
@@ -35,6 +36,7 @@ function toSpec(data: FormData): Schemas['RunSpec'] | string {
     max_cases: Number(text(data, 'most')) || null,
     system_prompt: text(data, 'system_prompt') || null,
     context: text(data, 'context') || null,
+    checks: readChosen(data),
   };
 }
 

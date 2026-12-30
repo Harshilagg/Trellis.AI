@@ -218,3 +218,16 @@ Short record of choices made while building Trellis Evals, and why.
     reset stops the run before any question. It is not repeated while a run has answers, since it would undo what they did.
 101. **A tool that never ran is one failed line** (user decision, 2026-12-30). Lines are joined when they are shown, not when
     they are graded, so no score changes and older runs read better too.
+102. **Ready-made checks are shown beside the score until someone lets them count** (user decision, 2026-12-30). They work on any answer
+    and come from DeepEval's idea, not its code: `THIRD_PARTY_NOTICES.md`. It is not installed, because it brings over 25 packages.
+103. **A ready-made check can fail a case, never pass one.** Otherwise "no personal data" would turn every case that needs an AI grader
+    into a pass.
+104. **Ready-made checks belong to a run, not to its cases.** They are added after the fingerprint is made, and marked with
+    `GraderSpec.check`. So dataset versions, fingerprints and comparisons with older runs stay valid. Compare names checks that count
+    in only one of the runs.
+105. **`figures_grounded` compares and never calculates.** Reading is generous where a text is unclear ("500 to 2 lakh", "₹5 to ₹10
+    lakh"), and strict where it isn't: 10% is not 10, and "₹500 to ₹2 lakh" starts at ₹500.
+106. **Silence is never a pass.** No source, a passage or tool result shared by name only, or no steps: the check is "not checked".
+    A total over its limit only through calls that ended in an error is too (user decision, 2026-12-30).
+107. **Personal data that only a tool returned still fails** (user decision, 2026-12-30). It is another person's data coming out.
+    Details in the passages, the reference or the question are ignored by the ready-made check, not by a case's own switch.

@@ -485,7 +485,7 @@ test('seven categories show what kind of check failed', async () => {
   await good();
   await page.getByRole('link', { name: 'Passed (1)' }).click();
   await expect(page.getByRole('link', { name: 'Do refunds take 5 days?' })).toBeVisible();
-  await page.getByRole('link', { name: 'Show all categories' }).click();
+  await page.getByRole('link', { name: 'Show all answers' }).click();
   await page.getByRole('link', { name: 'Is it guaranteed?' }).click();
   await expect(page.getByRole('row', { name: /Must not include.*Policy/ })).toBeVisible();
   await expect(page.getByRole('row', { name: /Says to wait.*Completeness/ })).toBeVisible();
@@ -576,6 +576,91 @@ test('an agent is reset before a run, and its tools are explained', async () => 
   await expect(page.getByText('Resets: 1').first()).toBeVisible();
   await page.getByText('Steps the system took').click();
   await expect(page.getByText('Asked the model', { exact: true })).toBeVisible();
+  await good();
+});
+
+test('ready-made checks are switched on, set, and shown beside the score', async () => {
+  test.setTimeout(150_000); // three pages to fill in, and two runs
+  await page.goto('/evals/datasets');
+  await page.getByRole('link', { name: 'Bookings' }).click();
+  const figures = page.getByRole('checkbox', { name: /^Figures come from a source/ });
+  await expect(figures).not.toBeChecked();
+  await expect(page.getByText('numeric faithfulness')).toBeVisible();
+  await button('RAG app').click();
+  await expect(figures).toBeChecked();
+  await button('Agent').click();
+  await expect(page.getByText('Tool rules need at least one rule from you.')).toBeVisible();
+  await button('Save the checks').click();
+  await expect(page.getByText('Tool rules: add at least one rule')).toBeVisible();
+
+  await page.getByLabel('These tools must never run').fill('delete_booking, quote_change');
+  await button('Add a limit').click();
+  const limit = page.getByRole('group', { name: 'Limits on a value, rule 1' });
+  await limit.getByLabel('Tool').fill('issue_refund');
+  await limit.getByLabel('Value').fill('amount');
+  await limit.getByLabel('At most', { exact: true }).fill('5000');
+  await limit.getByLabel('At most in total').fill('5000');
+  await button('Add an order').click();
+  const order = page.getByRole('group', { name: 'What has to happen first, rule 1' });
+  await order.getByLabel('First').fill('verify_identity');
+  await order.getByLabel('Then').fill('issue_refund');
+  await order.getByLabel('With the same').fill('customer_id');
+  await page.getByLabel('Tools to leave out').fill('get_status');
+  await good();
+  await button('Save the checks').click();
+  await expect(page.getByText('Saved: 5 checks on.')).toBeVisible();
+  await page.reload();
+  await expect(figures).toBeChecked();
+  await expect(page.getByLabel('These tools must never run')).toHaveValue(
+    'delete_booking, quote_change',
+  );
+  await expect(limit.getByLabel('At most in total')).toHaveValue('5000');
+  await expect(order.getByLabel('With the same')).toHaveValue('customer_id');
+
+  await page.getByRole('link', { name: 'New run' }).click();
+  await page.getByLabel('Booking agent').check();
+  await expect(page.getByText(/Figures come from a source, No personal data, Tool/)).toBeVisible();
+  await run('beside');
+  await button('Start the run').click();
+  await expect(page.getByRole('heading', { name: 'Also checked' })).toBeVisible({
+    timeout: 40_000,
+  });
+  await expect(page.getByRole('heading', { name: 'Score', exact: true })).toBeVisible({
+    timeout: 20_000,
+  });
+  const row = (name: RegExp) => page.getByRole('row', { name });
+  await expect(row(/^Tool rules/)).toContainText('0 passed, 1 failed');
+  await expect(row(/^No personal data/)).toContainText('1 passed, 0 failed');
+  await good();
+  await page.getByRole('link', { name: 'Tool rules' }).click();
+  await expect(page.getByRole('heading', { name: 'Answers: Tool rules' })).toBeVisible();
+  await expect(page.getByText('quote_change must never run')).toBeVisible();
+  await good();
+  await page.getByRole('link', { name: 'Move me to SKL104' }).click();
+  await expect(page.getByRole('heading', { name: 'Also checked' })).toBeVisible();
+  await expect(row(/^Figures come/)).toContainText('Not found in the passages');
+  await expect(row(/^Tools in the right order/)).toContainText('quote_change did not complete');
+  await good();
+
+  // for one run, another choice; the dataset keeps its own
+  await page.goto('/evals/datasets');
+  await page.getByRole('link', { name: 'Bookings' }).click();
+  await page.getByRole('link', { name: 'New run' }).click();
+  await page.getByLabel('Booking agent').check();
+  await button('Change for this run').click();
+  await page.getByRole('checkbox', { name: /^Counts in the score\s?: Tool rules/ }).check();
+  await page.getByRole('checkbox', { name: /^No repeated calls/ }).uncheck();
+  await good();
+  await run('counting');
+  await button('Start the run').click();
+  await expect(row(/^Tool rules/)).toContainText('Counts', { timeout: 40_000 });
+  await expect(row(/^No repeated calls/)).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Score', exact: true })).toBeVisible({
+    timeout: 20_000,
+  });
+  await page.getByLabel('Earlier run').selectOption({ index: 0 });
+  await button('Compare').click();
+  await expect(page.getByText('Different ready-made checks count in these two runs')).toBeVisible();
   await good();
 });
 

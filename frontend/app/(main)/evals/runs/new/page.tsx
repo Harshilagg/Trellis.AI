@@ -10,15 +10,16 @@ export const metadata: Metadata = { title: 'New run' };
 export default async function NewRun({ searchParams }: QueryProps) {
   const query = await searchParams;
   const client = await api();
-  const [systems, models, settings, packs, catalogue] = await Promise.all([
+  const [systems, models, settings, packs, catalogue, checks] = await Promise.all([
     read(client.GET('/api/v1/targets')),
     read(client.GET('/api/v1/models')),
     read(client.GET('/api/v1/settings')),
     read(client.GET('/api/v1/packs')),
     read(client.GET('/api/v1/catalogue')),
+    read(client.GET('/api/v1/checks')),
   ]);
   const datasets = await Promise.all(
-    packs.map(async ({ id, name }) => {
+    packs.map(async ({ id, name, checks: chosen = [] }) => {
       const path = { pack_id: id };
       const [accepted, versions] = await Promise.all([
         read(
@@ -28,7 +29,7 @@ export default async function NewRun({ searchParams }: QueryProps) {
         ),
         read(client.GET('/api/v1/packs/{pack_id}/versions', { params: { path } })),
       ]);
-      return { id, name, accepted: accepted.length, versions: versions.reverse() };
+      return { id, name, accepted: accepted.length, versions: versions.reverse(), checks: chosen };
     }),
   );
   const ready = catalogue.filter((row) => row.cases > 0);
@@ -52,6 +53,7 @@ export default async function NewRun({ searchParams }: QueryProps) {
           graders: { own: models.client_judge, sample: models.judge },
           allowed: settings.allow_outside_processing ? (settings.outside_providers ?? []) : [],
           datasets,
+          checks,
           sample: { sector: ready[0]?.sector ?? '', areas },
         }}
         start={{

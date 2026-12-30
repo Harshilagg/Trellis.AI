@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Sequence
 from typing import Any, Literal
 
@@ -12,6 +12,8 @@ from trellis_app.domain.errors import Conflict, Invalid, NotFound
 from trellis_app.domain.models import (
     CaseView,
     CategoryScore,
+    CheckScore,
+    ChosenCheck,
     Context,
     Flip,
     GradeView,
@@ -27,9 +29,10 @@ from trellis_app.domain.models import (
 )
 from trellis_app.ports import ClientStore
 from trellis_app.services.audit import Audit
+from trellis_app.services.checks import CheckService
 from trellis_core.domain.cases import TestCase
 from trellis_core.domain.enums import CheckCategory, Verdict
-from trellis_core.domain.reports import RunManifest, RunReport, RunSummary, Stats
+from trellis_core.domain.reports import ReadyMadeRow, RunManifest, RunReport, RunSummary, Stats
 from trellis_core.domain.results import CaseResult
 from trellis_core.ports.evaluation import Clock, Reporter
 from trellis_core.stats.categories import Check, by_category, category_stats, checks
@@ -63,11 +66,19 @@ def case_verdict(results: Sequence[CaseResult]) -> Verdict | None:
 class ResultService:
     """Everything a client reads after a run."""
 
-    def __init__(self, store: ClientStore, html: Reporter, audit: Audit, clock: Clock) -> None:
+    def __init__(
+        self,
+        store: ClientStore,
+        html: Reporter,
+        audit: Audit,
+        clock: Clock,
+        ready: CheckService,
+    ) -> None:
         self._store = store
         self._html = html
         self._audit = audit
         self._clock = clock
+        self._ready = ready
 
     # ------------------------------------------------------------ one run
 
@@ -105,22 +116,58 @@ class ResultService:
                     },
                     latency_p50_ms=t.latency_p50_ms,
                     **_categories(cases, [r for r in results if r.target == t.target]),
+                    ready=self._ready_scores(run, [r for r in results if r.target == t.target]),
                 )
                 for t in summary.targets
             ],
         )
 
+    def _ready_scores(self, run: Run, results: Sequence[CaseResult]) -> list[CheckScore]:
+        """Every ready-made check of the run, also one that no case had anything for."""
+        scores = []
+        for chosen in run.spec.checks or []:
+            found = [
+                g.result
+                for r in results
+                if r.error is None
+                for g in r.grades
+                if g.check == chosen.check
+            ]
+            passed = sum(f.passed is True for f in found)
+            failed = sum(f.passed is False for f in found)
+            why = Counter(_kind_of(f.reason) for f in found if f.passed is None)
+            stats = Stats(
+                total=len(found), passed=passed, failed=failed,
+                skipped=len(found) - passed - failed,
+            )  # fmt: skip
+            about = self._ready.about(chosen.check)
+            scores.append(
+                CheckScore(
+                    check=chosen.check, name=about.name, metric=about.metric,
+                    counts=chosen.counts, score=score(stats), not_checked=dict(why.most_common()),
+                )
+            )  # fmt: skip
+        return scores
+
+    def _view(self, case: TestCase, result: CaseResult) -> CaseView:
+        view = _view(case, result)
+        grades = [
+            g.model_copy(update={"name": self._ready.about(g.ready).name}) if g.ready else g
+            for g in view.grades
+        ]
+        return view.model_copy(update={"grades": grades})
+
     def cases(self, ctx: Context, run_id: str, verdict: Verdict | None = None) -> list[CaseView]:
         """Every answer with its checks, optionally only those with one verdict."""
         _, cases, results, _ = self._load(ctx, run_id)
-        return [_view(cases[r.case_id], r) for r in results if verdict in (None, r.verdict)]
+        return [self._view(cases[r.case_id], r) for r in results if verdict in (None, r.verdict)]
 
     def case(self, ctx: Context, run_id: str, case_id: str) -> list[CaseView]:
         """One case: an entry for each subject and repeat."""
         _, cases, results, _ = self._load(ctx, run_id)
         if case_id not in cases:
             raise NotFound(f"the run has no case {case_id}")
-        return [_view(cases[case_id], r) for r in results if r.case_id == case_id]
+        return [self._view(cases[case_id], r) for r in results if r.case_id == case_id]
 
     # ------------------------------------------------------------ across runs
 
@@ -156,7 +203,13 @@ class ResultService:
             in_words=f"{points:+.1f} points: {len(fixed)} fixed, {len(broken)} broken. "
             f"{verdict} (p = {p:.3f}).",
             graded_differently=a_made.judge != b_made.judge,
+            counted_differently=self._counted_differently(a_run, b_run),
         )  # fmt: skip
+
+    def _counted_differently(self, a: Run, b: Run) -> list[str]:
+        old, new = ({c.check: c for c in _counted(run)} for run in (a, b))
+        changed = [i for i in {**old, **new} if old.get(i) != new.get(i)]
+        return [self._ready.about(i).name for i in changed]
 
     def history(
         self, ctx: Context, target_id: str | None = None, model: str | None = None
@@ -176,7 +229,8 @@ class ResultService:
                     HistoryPoint(
                         run_id=run.id, release_label=run.spec.release_label,
                         created_at=run.created_at, pack_name=run.pack_name,
-                        fingerprint=run.fingerprint, score=score(found.overall),
+                        fingerprint=run.fingerprint, counted=_counted(run),
+                        score=score(found.overall),
                     )
                 )  # fmt: skip
         return points
@@ -204,6 +258,7 @@ class ResultService:
                     case_metadata=data,
                     method=method,
                     checked=_checked(cases, results),
+                    ready_made=self._ready_table(run, results),
                 )
             ).content
         else:
@@ -212,7 +267,7 @@ class ResultService:
                 "run": run.model_dump(mode="json"),
                 "results": self.summary(ctx, run_id).model_dump(mode="json"),
                 "failures": [
-                    _view(cases[r.case_id], r).model_dump(mode="json")
+                    self._view(cases[r.case_id], r).model_dump(mode="json")
                     for r in results
                     if r.verdict in bad
                 ],
@@ -235,7 +290,20 @@ class ResultService:
                     }
                     for r in results
                     for c in _checks(cases[r.case_id], r)
-                    if c.optional and c.passed is False
+                    if c.optional and c.passed is False and not c.ready
+                ],
+                "ready_made_failed": [
+                    {
+                        "case_id": r.case_id,
+                        "subject": r.target,
+                        "repeat": r.repeat,
+                        "check": c.ready,
+                        "counts": not c.optional,
+                        "reason": c.reason,
+                    }
+                    for r in results
+                    for c in _checks(cases[r.case_id], r)
+                    if c.ready and c.passed is False
                 ],
                 "method": method,
             }
@@ -248,6 +316,37 @@ class ResultService:
         self._store.save_report(report, content)
         self._audit.record(ctx, "export report", run=run_id, format=kind)
         return report
+
+    def _ready_table(self, run: Run, results: Sequence[CaseResult]) -> list[ReadyMadeRow]:
+        """The ready-made checks with every subject's counts, for a report."""
+        columns = {
+            name: self._ready_scores(run, [r for r in results if r.target == name])
+            for name in run.subjects
+        }
+        return [
+            ReadyMadeRow(
+                name=self._ready.about(chosen.check).name,
+                metric=self._ready.about(chosen.check).metric,
+                counts=chosen.counts,
+                by_target={
+                    name: Stats(
+                        total=s.passed + s.failed + s.skipped,
+                        passed=s.passed,
+                        failed=s.failed,
+                        skipped=s.skipped,
+                    )
+                    for name, column in columns.items()
+                    if (s := column[n].score)
+                },
+                failures=[
+                    (r.case_id, r.target, g.result.reason)
+                    for r in results
+                    for g in r.grades
+                    if g.check == chosen.check and g.result.passed is False
+                ],
+            )
+            for n, chosen in enumerate(run.spec.checks or [])
+        ]
 
     def reports(self, ctx: Context) -> list[Report]:
         """Newest first."""
@@ -263,7 +362,21 @@ class ResultService:
 def _asks(case: TestCase) -> dict[str, Any]:
     """What makes two cases the same test. Context may differ: it belongs to the release."""
     asks = case.model_dump(mode="json", exclude={"context", "metadata", "graders"})
-    return {**asks, "graders": as_before_points(case.graders)}
+    # ready-made checks belong to the run, not to the question
+    own = [g for g in case.graders if not g.check]
+    return {**asks, "graders": as_before_points(own)}
+
+
+def _counted(run: Run) -> list[ChosenCheck]:
+    """The ready-made checks that can change this run's score."""
+    return [c for c in run.spec.checks or [] if c.counts]
+
+
+def _kind_of(reason: str) -> str:
+    """Why something was not checked, without the values that make each answer different."""
+    if "may or may not have gone through" in reason:
+        return "calls that ended in an error could put a total over its limit"
+    return reason.split(", so unclear: ")[0]
 
 
 def _checks(case: TestCase, result: CaseResult) -> list[Check]:
@@ -347,6 +460,7 @@ def _view(case: TestCase, r: CaseResult) -> CaseView:
             GradeView(
                 grader=c.grader, outcome=outcome[c.passed], reason=c.reason,
                 optional=c.optional, category=c.category, point=c.point,
+                ready=c.ready,
             )
             for c in found
         ],
@@ -383,6 +497,13 @@ def _method(run: Run, manifest: RunManifest, state: JobState) -> list[str]:
         "pass rate would usually fall inside it.",
         f"Case set {run.fingerprint}: scores are directly comparable only within one set.",
     ]
+    if run.spec.checks:
+        lines.insert(
+            6,
+            "Ready-made checks look at every answer in the same way. They are shown beside the "
+            "score, and only those marked as counting can fail a case. None of them can pass a "
+            "case whose own checks could not decide.",
+        )
     if state is not JobState.DONE:
         lines.insert(0, f"This run is not complete ({state.value.replace('_', ' ')}).")
     return lines

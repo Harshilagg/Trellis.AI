@@ -634,6 +634,28 @@
     }
    }
   },
+  "/api/v1/checks": {
+   "get": {
+    "tags": [
+     "packs"
+    ],
+    "summary": "Ready Checks",
+    "description": "The ready-made checks, and a starting set for each kind of system.",
+    "operationId": "ready_checks_api_v1_checks_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ReadyChecks"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/v1/packs": {
    "get": {
     "tags": [
@@ -763,6 +785,63 @@
     "responses": {
      "204": {
       "description": "Successful Response"
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/packs/{pack_id}/checks": {
+   "put": {
+    "tags": [
+     "packs"
+    ],
+    "summary": "Choose Checks",
+    "description": "The ready-made checks that runs of this pack start with. Replaces the earlier choice.",
+    "operationId": "choose_checks_api_v1_packs__pack_id__checks_put",
+    "parameters": [
+     {
+      "name": "pack_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Pack Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "array",
+        "items": {
+         "$ref": "#/components/schemas/ChosenCheck"
+        },
+        "title": "Data"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ClientPack"
+        }
+       }
+      }
      },
      "422": {
       "description": "Validation Error",
@@ -2338,6 +2417,95 @@
     "title": "CheckCategory",
     "description": "What a check says something about, in the order they are shown."
    },
+   "CheckScore": {
+    "properties": {
+     "check": {
+      "type": "string",
+      "title": "Check"
+     },
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "metric": {
+      "type": "string",
+      "title": "Metric"
+     },
+     "counts": {
+      "type": "boolean",
+      "title": "Counts"
+     },
+     "score": {
+      "$ref": "#/components/schemas/Score"
+     },
+     "not_checked": {
+      "additionalProperties": {
+       "type": "integer"
+      },
+      "type": "object",
+      "title": "Not Checked"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "check",
+     "name",
+     "metric",
+     "counts",
+     "score"
+    ],
+    "title": "CheckScore",
+    "description": "How one ready-made check went."
+   },
+   "CheckSet": {
+    "properties": {
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "checks": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Checks"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "name",
+     "checks"
+    ],
+    "title": "CheckSet",
+    "description": "A starting choice of checks for one kind of system."
+   },
+   "ChosenCheck": {
+    "properties": {
+     "check": {
+      "type": "string",
+      "title": "Check"
+     },
+     "settings": {
+      "additionalProperties": true,
+      "type": "object",
+      "title": "Settings"
+     },
+     "counts": {
+      "type": "boolean",
+      "title": "Counts",
+      "default": false
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "check"
+    ],
+    "title": "ChosenCheck",
+    "description": "A ready-made check that is switched on, for a pack or for one run."
+   },
    "ClientCase": {
     "properties": {
      "id": {
@@ -2503,6 +2671,13 @@
       "maxLength": 100,
       "minLength": 1,
       "title": "Name"
+     },
+     "checks": {
+      "items": {
+       "$ref": "#/components/schemas/ChosenCheck"
+      },
+      "type": "array",
+      "title": "Checks"
      },
      "created_at": {
       "type": "string",
@@ -2867,6 +3042,16 @@
       "type": "string",
       "title": "Point",
       "default": ""
+     },
+     "ready": {
+      "type": "string",
+      "title": "Ready",
+      "default": ""
+     },
+     "name": {
+      "type": "string",
+      "title": "Name",
+      "default": ""
      }
     },
     "additionalProperties": false,
@@ -2921,6 +3106,13 @@
      "fingerprint": {
       "type": "string",
       "title": "Fingerprint"
+     },
+     "counted": {
+      "items": {
+       "$ref": "#/components/schemas/ChosenCheck"
+      },
+      "type": "array",
+      "title": "Counted"
      },
      "score": {
       "$ref": "#/components/schemas/Score"
@@ -3518,6 +3710,78 @@
     "title": "Question",
     "description": "One question for the playground."
    },
+   "ReadyCheck": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "title": "Id"
+     },
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "metric": {
+      "type": "string",
+      "title": "Metric"
+     },
+     "about": {
+      "type": "string",
+      "title": "About"
+     },
+     "needs": {
+      "type": "string",
+      "title": "Needs"
+     },
+     "category": {
+      "$ref": "#/components/schemas/CheckCategory"
+     },
+     "settings": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Settings"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "id",
+     "name",
+     "metric",
+     "about",
+     "needs",
+     "category"
+    ],
+    "title": "ReadyCheck",
+    "description": "A check that works on any answer, without anything written in the case."
+   },
+   "ReadyChecks": {
+    "properties": {
+     "checks": {
+      "items": {
+       "$ref": "#/components/schemas/ReadyCheck"
+      },
+      "type": "array",
+      "title": "Checks"
+     },
+     "sets": {
+      "items": {
+       "$ref": "#/components/schemas/CheckSet"
+      },
+      "type": "array",
+      "title": "Sets"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "checks",
+     "sets"
+    ],
+    "title": "ReadyChecks",
+    "description": "Everything that can be switched on."
+   },
    "Report": {
     "properties": {
      "id": {
@@ -3906,6 +4170,13 @@
       "type": "boolean",
       "title": "Graded Differently",
       "default": false
+     },
+     "counted_differently": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Counted Differently"
      }
     },
     "additionalProperties": false,
@@ -4023,6 +4294,20 @@
        }
       ],
       "title": "Release Label"
+     },
+     "checks": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/ChosenCheck"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Checks"
      }
     },
     "additionalProperties": false,
@@ -4198,6 +4483,13 @@
       "type": "integer",
       "title": "Not Split",
       "default": 0
+     },
+     "ready": {
+      "items": {
+       "$ref": "#/components/schemas/CheckScore"
+      },
+      "type": "array",
+      "title": "Ready"
      }
     },
     "additionalProperties": false,
