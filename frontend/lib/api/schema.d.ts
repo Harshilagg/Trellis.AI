@@ -1036,6 +1036,11 @@ export interface components {
             not_checked?: {
                 [key: string]: number;
             };
+            /**
+             * Ai
+             * @default false
+             */
+            ai: boolean;
         };
         /**
          * CheckSet
@@ -1063,6 +1068,31 @@ export interface components {
              * @default false
              */
             counts: boolean;
+        };
+        /**
+         * ClaimResult
+         * @description One claim an AI grader answered, after code looked up its quote. passed=None: unclear.
+         */
+        ClaimResult: {
+            /** Claim */
+            claim: string;
+            /** Passed */
+            passed: boolean | null;
+            /**
+             * Evidence
+             * @default
+             */
+            evidence: string;
+            /**
+             * Source
+             * @default
+             */
+            source: string;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
         };
         /**
          * ClientCase
@@ -1312,6 +1342,8 @@ export interface components {
              * @default
              */
             name: string;
+            /** Claims */
+            claims?: components["schemas"]["ClaimResult"][];
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1595,6 +1627,11 @@ export interface components {
             category: components["schemas"]["CheckCategory"];
             /** Settings */
             settings?: string[];
+            /**
+             * Ai
+             * @default false
+             */
+            ai: boolean;
         };
         /**
          * ReadyChecks

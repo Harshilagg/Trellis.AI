@@ -26,7 +26,8 @@ from trellis_app.services.runs import RunService
 from trellis_app.services.targets import TargetService
 from trellis_app.storage.sqlite_store import SqliteClientStore
 from trellis_core.domain.errors import ConfigError
-from trellis_core.graders import BUILTIN_GRADERS, LLM_JUDGE
+from trellis_core.graders import BUILTIN_GRADERS, JUDGED_CLAIMS, LLM_JUDGE
+from trellis_core.graders.claims import judged_claims_factory
 from trellis_core.graders.llm_judge import llm_judge_factory
 from trellis_core.graders.pii import PiiType, find_pii
 from trellis_core.guard.llm_guard import Budget, UsageLedger, load_models_file
@@ -131,6 +132,7 @@ class AppContainer:
     def checks(self) -> CheckService:
         """Ready-made checks."""
         graders = Registry("grader", BUILTIN_GRADERS)
+        graders.register(JUDGED_CLAIMS, judged_claims_factory(None))
         return CheckService(load_checks(), lambda spec: graders.get(spec.type)(spec))
 
     @cached_property

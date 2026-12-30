@@ -190,7 +190,10 @@ class RunService:
 
     def _estimate(self, ctx: Context, spec: RunSpec, plan: _Plan) -> Estimate:
         requests = sum(c.turns for c in plan.cases) * spec.repeats
-        judged = sum(g.type == JUDGE for c in plan.cases for g in c.graders) * spec.repeats
+        checks = self._checks(ctx, spec)
+        judged = sum(g.type == JUDGE for c in plan.cases for g in c.graders)
+        judged = (judged + self._ready.requests(plan.cases, checks)) * spec.repeats
+        by_ai = self._ready.ai_names(checks)
         lines: list[RequestEstimate] = []
         warnings: list[str] = []
         subjects = len(plan.models) or 1
@@ -226,8 +229,12 @@ class RunService:
             skipped := sum(all(g.type == JUDGE for g in c.graders) for c in plan.cases)
         ):
             warnings.append(f"{skipped} cases can only be graded by the judge and will be skipped")
+        if by_ai and not spec.judge:
+            warnings.append(f"these checks need the AI grader, which is off: {', '.join(by_ai)}")
         if spec.holds_client_data and plan.outside:
             what = "questions" if plan.judge is None else "questions and answers"
+            if by_ai and plan.judge is not None:
+                what = "whole conversations, the passages your system found and its steps"
             names = ", ".join(f"{m.name} at {m.provider}" for m in plan.outside)
             warnings.append(f"your {what} will be sent to outside models: {names}")
         if refused := self._refused(ctx, spec, plan):

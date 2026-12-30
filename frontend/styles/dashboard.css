@@ -548,6 +548,21 @@ a.category[aria-current] {
   box-shadow: inset 0 0 0 1px var(--line);
 }
 
+/* what the AI grader said, claim by claim */
+.claims {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+}
+.claims li {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+.claims p {
+  overflow-wrap: anywhere;
+}
+
 /* ready-made checks: a switch each, with its settings below once it is on */
 .checks {
   display: grid;
@@ -597,4 +612,24 @@ a.category[aria-current] {
 }
 .table.narrow tbody th {
   width: 50%;
+}
+/* a long last column: on a phone each row becomes a block, so nothing has to scroll */
+@media (max-width: 640px) {
+  .table.stacked, .table.stacked :is(tbody, tr, td) {
+    display: block;
+    min-width: 0;
+    white-space: normal;
+  }
+  .table.stacked thead {
+    display: none;
+  }
+  .table.stacked td {
+    padding: 4px 0;
+    border: 0;
+    max-width: none;
+  }
+  .table.stacked tr {
+    padding: 12px 0;
+    border-top: 1px solid var(--line);
+  }
 }

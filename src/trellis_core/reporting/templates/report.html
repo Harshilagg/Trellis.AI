@@ -155,10 +155,11 @@
       <thead><tr><th>Check</th>{% for t in targets %}<th>{{ t.target }}</th>{% endfor %}</tr></thead>
       <tbody>
       {% for row in report.ready_made %}
-        <tr><td>{{ row.name }}{% if row.counts %} <span class="tag">counts</span>{% endif %}<br><small>{{ row.metric }}</small></td>
+        <tr><td>{{ row.name }}{% if row.counts %} <span class="tag">counts</span>{% endif %}{% if row.ai %} <span class="tag">AI grader</span>{% endif %}<br><small>{{ row.metric }}</small></td>
         {% for t in targets %}
           {% set s = row.by_target.get(t.target) %}
           <td>{% if s and s.total %}{{ s.passed }} passed, {{ s.failed }} failed{% if s.skipped %}, {{ s.skipped }} not checked{% endif %}
+              {% for why, n in row.not_checked.get(t.target, {}).items() %}<br><small>{{ n }} not checked: {{ why }}</small>{% endfor %}
               {% else %}<span class="cell na">nothing to check</span>{% endif %}</td>
         {% endfor %}
         </tr>

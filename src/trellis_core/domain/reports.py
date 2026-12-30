@@ -111,6 +111,8 @@ class ReadyMadeRow(Frozen):
     counts: bool  # in the score
     by_target: dict[str, Stats]
     failures: list[tuple[str, str, str]] = Field(default_factory=list)  # case, target, reason
+    not_checked: dict[str, dict[str, int]] = Field(default_factory=dict)  # target: why: how often
+    ai: bool = False  # answered by an AI grader
 
 
 class RunReport(Frozen):

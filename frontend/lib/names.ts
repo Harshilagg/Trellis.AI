@@ -160,6 +160,7 @@ export const CHECK: Record<string, string> = {
   tool_policy: 'Tool rules',
   tool_order: 'Tools in the right order',
   no_repeated_calls: 'No repeated calls',
+  judged_claims: 'AI grader',
 };
 
 const WORDS: [RegExp, string][] = [

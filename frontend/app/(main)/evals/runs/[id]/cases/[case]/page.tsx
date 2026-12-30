@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { Claims } from '@/components/dashboard/claims';
 import { Empty, Title } from '@/components/dashboard/title';
 import { Trail } from '@/components/dashboard/trail';
 import { Outcome, Tag } from '@/components/ui/tag';
@@ -52,7 +53,7 @@ function Also({ grades }: { grades: Schemas['GradeView'][] }) {
     <>
       <h3>Also checked</h3>
       <div className="scroll">
-        <table className="table">
+        <table className="table stacked">
           <thead>
             <tr>
               <th scope="col">Ready-made check</th>
@@ -72,12 +73,21 @@ function Also({ grades }: { grades: Schemas['GradeView'][] }) {
                 <td>
                   <Outcome verdict={g.outcome} />
                 </td>
-                <td className="wide soft">{reason(g.reason)}</td>
+                <td className="wide">
+                  <p className="soft">{reason(g.reason)}</p>
+                  <Claims claims={g.claims ?? []} folded={g.outcome === 'passed'} />
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+      {grades.some((g) => g.claims?.length) && (
+        <p className="soft">
+          Code looked up every quote. Whether a claim is judged right is up to the AI grader, so
+          read the quotes before you act on one answer.
+        </p>
+      )}
     </>
   );
 }

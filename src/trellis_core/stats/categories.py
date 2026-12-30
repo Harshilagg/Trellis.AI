@@ -10,7 +10,7 @@ from dataclasses import dataclass, replace
 from trellis_core.domain.cases import GraderSpec
 from trellis_core.domain.enums import CheckCategory, Verdict
 from trellis_core.domain.reports import Stats
-from trellis_core.domain.results import JUDGE_ERROR_PREFIX, CaseResult, GraderOutcome
+from trellis_core.domain.results import JUDGE_ERROR_PREFIX, CaseResult, ClaimResult, GraderOutcome
 
 _C = CheckCategory
 DEFAULTS: Mapping[str, CheckCategory] = {
@@ -51,6 +51,7 @@ class Check:
     point: str = ""  # what the judge was asked, if it was asked point by point
     unsure: bool = False  # the judge looked, and could not tell
     ready: str = ""  # the ready-made check this is, if it isn't one of the case's own
+    claims: Sequence[ClaimResult] = ()  # what the judge said, claim by claim
 
 
 def checks(
@@ -123,7 +124,7 @@ def _of_one(
     category = (spec.category if spec else None) or DEFAULTS.get(grade.grader, judge)
     return [
         Check(grade.grader, category, result.passed, result.reason, grade.optional,
-              ready=grade.check)
+              ready=grade.check, claims=result.claims or ())
     ]  # fmt: skip
 
 

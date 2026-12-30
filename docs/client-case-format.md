@@ -85,7 +85,7 @@ The order of `expected_tools` matters only if you switch on the ready-made check
 
 `expected_sources` is compared with the passages in the system's [steps](trace-format.md). Upper and lower case don't
 matter. `refunds` finds the passage `refunds#2`, and so do `refunds#2` or words from its text. Every source
-has to be found. Without steps, or if the steps say nothing about passages, the check is **skipped**.
+has to be found. The ready-made check "Right source near the top" also wants them among the first passages. Without steps, or if the steps say nothing about passages, the check is **skipped**.
 
 ## Categories
 

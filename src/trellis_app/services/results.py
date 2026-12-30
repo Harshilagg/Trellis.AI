@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter, defaultdict
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from typing import Any, Literal
 
 from trellis_app.domain.client_cases import JUDGE, ORIGIN, as_before_points
@@ -33,7 +33,11 @@ from trellis_app.services.checks import CheckService
 from trellis_core.domain.cases import TestCase
 from trellis_core.domain.enums import CheckCategory, Verdict
 from trellis_core.domain.reports import ReadyMadeRow, RunManifest, RunReport, RunSummary, Stats
-from trellis_core.domain.results import CaseResult
+from trellis_core.domain.results import JUDGE_ERROR_PREFIX, CaseResult, GradeResult, JudgeIdentity
+from trellis_core.graders import JUDGED_CLAIMS
+from trellis_core.graders.claims import NO_TEXTS
+from trellis_core.graders.llm_judge import NO_JUDGE_REASON
+from trellis_core.judges.claims_judge import CLAIMS_VERSION
 from trellis_core.ports.evaluation import Clock, Reporter
 from trellis_core.stats.categories import Check, by_category, category_stats, checks
 from trellis_core.stats.comparison import flip_p_value
@@ -145,6 +149,7 @@ class ResultService:
                 CheckScore(
                     check=chosen.check, name=about.name, metric=about.metric,
                     counts=chosen.counts, score=score(stats), not_checked=dict(why.most_common()),
+                    ai=about.ai,
                 )
             )  # fmt: skip
         return scores
@@ -202,7 +207,7 @@ class ResultService:
             gap_is_real=p < SIGNIFICANT,
             in_words=f"{points:+.1f} points: {len(fixed)} fixed, {len(broken)} broken. "
             f"{verdict} (p = {p:.3f}).",
-            graded_differently=a_made.judge != b_made.judge,
+            graded_differently=_own_judge(a_made) != _own_judge(b_made),
             counted_differently=self._counted_differently(a_run, b_run),
         )  # fmt: skip
 
@@ -245,7 +250,7 @@ class ResultService:
         run, cases, results, manifest = self._load(ctx, run_id)
         if not results:
             raise Conflict("this run has no answers yet")
-        method = _method(run, manifest, state)
+        method = _method(run, cases.values(), manifest, state)
         if kind == "html":
             data = {i: c.metadata for i, c in cases.items()}
             content = self._html.render(
@@ -300,6 +305,7 @@ class ResultService:
                         "check": c.ready,
                         "counts": not c.optional,
                         "reason": c.reason,
+                        "claims": [claim.model_dump(mode="json") for claim in c.claims],
                     }
                     for r in results
                     for c in _checks(cases[r.case_id], r)
@@ -328,6 +334,8 @@ class ResultService:
                 name=self._ready.about(chosen.check).name,
                 metric=self._ready.about(chosen.check).metric,
                 counts=chosen.counts,
+                ai=self._ready.about(chosen.check).ai,
+                not_checked={name: column[n].not_checked for name, column in columns.items()},
                 by_target={
                     name: Stats(
                         total=s.passed + s.failed + s.skipped,
@@ -339,7 +347,7 @@ class ResultService:
                     if (s := column[n].score)
                 },
                 failures=[
-                    (r.case_id, r.target, g.result.reason)
+                    (r.case_id, r.target, _with_quotes(g.result))
                     for r in results
                     for g in r.grades
                     if g.check == chosen.check and g.result.passed is False
@@ -372,8 +380,25 @@ def _counted(run: Run) -> list[ChosenCheck]:
     return [c for c in run.spec.checks or [] if c.counts]
 
 
+def _own_judge(manifest: RunManifest) -> JudgeIdentity | None:
+    """The judge of the cases' own points. The one of ready-made checks is told by those."""
+    judge = manifest.judge
+    if judge is None:
+        return None
+    versions = [v for v in judge.prompt_version.split(", ") if v != CLAIMS_VERSION]
+    return judge.model_copy(update={"prompt_version": ", ".join(versions)})
+
+
+def _with_quotes(result: GradeResult) -> str:
+    """Why a check failed, with the words of the answer an AI grader points at."""
+    quotes = [f"“{c.evidence}”" for c in result.claims or [] if c.passed is False and c.evidence]
+    return f"{result.reason}. Quoted: {' '.join(quotes)}" if quotes else result.reason
+
+
 def _kind_of(reason: str) -> str:
     """Why something was not checked, without the values that make each answer different."""
+    if reason.startswith(JUDGE_ERROR_PREFIX):
+        return "the AI grader gave no usable reply"
     if "may or may not have gone through" in reason:
         return "calls that ended in an error could put a total over its limit"
     return reason.split(", so unclear: ")[0]
@@ -395,7 +420,12 @@ def _categories(cases: dict[str, TestCase], results: Sequence[CaseResult]) -> di
             if c.category is None or c.passed is not None or c.optional or c.unsure:
                 continue
             if verdicts[c.category] is Verdict.SKIPPED:
-                needs[c.category].add("ai_grader" if c.grader == JUDGE else "steps")
+                if c.grader != JUDGED_CLAIMS:
+                    needs[c.category].add("ai_grader" if c.grader == JUDGE else "steps")
+                elif c.reason == NO_JUDGE_REASON:
+                    needs[c.category].add("ai_grader")
+                elif c.reason == NO_TEXTS:
+                    needs[c.category].add("steps")
     return {
         "categories": [
             CategoryScore(category=category, score=score(stats), needs=sorted(needs[category]))
@@ -460,7 +490,7 @@ def _view(case: TestCase, r: CaseResult) -> CaseView:
             GradeView(
                 grader=c.grader, outcome=outcome[c.passed], reason=c.reason,
                 optional=c.optional, category=c.category, point=c.point,
-                ready=c.ready,
+                ready=c.ready, claims=list(c.claims),
             )
             for c in found
         ],
@@ -473,7 +503,9 @@ def _view(case: TestCase, r: CaseResult) -> CaseView:
     )  # fmt: skip
 
 
-def _method(run: Run, manifest: RunManifest, state: JobState) -> list[str]:
+def _method(
+    run: Run, cases: Iterable[TestCase], manifest: RunManifest, state: JobState
+) -> list[str]:
     judge = (
         f"A judge model ({manifest.judge.model}, prompt {manifest.judge.prompt_version}) also "
         "checked answers. Judges make mistakes: read its reasons before acting on one case."
@@ -504,6 +536,14 @@ def _method(run: Run, manifest: RunManifest, state: JobState) -> list[str]:
             "score, and only those marked as counting can fail a case. None of them can pass a "
             "case whose own checks could not decide.",
         )
+        if any(g.check and g.type == JUDGED_CLAIMS for c in cases for g in c.graders):
+            lines.insert(
+                7,
+                "Some ready-made checks are answered by the judge model, yes or no for each claim, "
+                "with a quote that code looked up. One no fails the check. A claim without a real "
+                "quote, or a part left out, makes it not checked. How often these checks are "
+                "right has not been measured yet: read the quotes.",
+            )
     if state is not JobState.DONE:
         lines.insert(0, f"This run is not complete ({state.value.replace('_', ' ')}).")
     return lines

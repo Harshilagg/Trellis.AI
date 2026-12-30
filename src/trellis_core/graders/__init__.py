@@ -1,6 +1,6 @@
 """Built-in graders. To add one: create a module, then add ONE line to BUILTIN_GRADERS.
 
-`llm_judge` is not listed here because it needs a Judge; container.py registers it.
+`llm_judge` and `judged_claims` need a judge, so they are not listed: container.py registers them.
 """
 
 from __future__ import annotations
@@ -35,6 +35,7 @@ from trellis_core.graders.trace import (
 from trellis_core.ports.evaluation import GraderFactory
 
 LLM_JUDGE = "llm_judge"
+JUDGED_CLAIMS = "judged_claims"  # needs a judge too
 
 BUILTIN_GRADERS: list[tuple[str, GraderFactory]] = [
     ("exact", ExactGrader.from_spec),

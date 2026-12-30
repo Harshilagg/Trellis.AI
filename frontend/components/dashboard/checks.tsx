@@ -205,6 +205,7 @@ export function ChecksFields({
   const [open, setOpen] = useState(!folded);
   const [said, setSaid] = useState('');
   const on = catalogue.checks.filter(({ id }) => drafts[id]?.on);
+  const byAi = on.filter((c) => c.ai).length;
   const change = (id: string, part: Partial<Draft>) =>
     setDrafts((all) => ({ ...all, [id]: { ...(all[id] ?? toDraft()), ...part } }));
   const start = ({ name, checks }: Catalogue['sets'][number]) => {
@@ -215,7 +216,8 @@ export function ChecksFields({
     );
     setSaid(
       `${name}: ${plural(checks.length, 'check')} on.` +
-        (checks.includes('tool_policy') ? ' Tool rules need at least one rule from you.' : ''),
+        (checks.includes('tool_policy') ? ' Tool rules need at least one rule from you.' : '') +
+        (checks.includes('stays_in_its_role') ? ' Stays in its role needs a description.' : ''),
     );
   };
   return (
@@ -231,7 +233,11 @@ export function ChecksFields({
         <div className="row between">
           <div>
             {on.length ? on.map((c) => c.name).join(', ') : 'None is on.'}
-            <p className="soft">They cost no requests.</p>
+            <p className="soft">
+              {byAi
+                ? `${byAi} of them ${byAi === 1 ? 'needs' : 'need'} the AI grader: one more request for each answer.`
+                : 'They cost no requests.'}
+            </p>
           </div>
           <button type="button" className="btn quiet" onClick={() => setOpen(true)}>
             Change for this run
@@ -250,8 +256,13 @@ export function ChecksFields({
           <p className="soft" role="status">
             {said}
           </p>
+          <p className="soft">
+            Checks marked “AI grader” take one more request for each answer, all of them together.
+            It answers yes or no for each claim, with a quote. How often it is right has not been
+            measured yet, so read the quotes.
+          </p>
           <ul className="checks">
-            {catalogue.checks.map(({ id, name, metric, about, needs, settings }) => {
+            {catalogue.checks.map(({ id, name, metric, about, needs, settings, ai }) => {
               const d = drafts[id] ?? toDraft();
               return (
                 <li key={id} className="check">
@@ -264,7 +275,10 @@ export function ChecksFields({
                     <span>
                       {name}
                       <br />
-                      <small className="soft">{metric}</small>
+                      <small className="soft">
+                        {metric}
+                        {ai && ' · AI grader'}
+                      </small>
                     </span>
                   </label>
                   <p>{about}</p>
@@ -298,6 +312,34 @@ export function ChecksFields({
                             hint="Such as status checks. Commas between them."
                           />
                         </div>
+                      )}
+                      {settings?.includes('top') && (
+                        <Text
+                          label="Look at the first passages, how many"
+                          type="number"
+                          min={1}
+                          value={d.top}
+                          set={(top) => change(id, { top })}
+                          required
+                        />
+                      )}
+                      {settings?.includes('required_keys') && (
+                        <Text
+                          label="Fields it must have"
+                          value={d.required_keys}
+                          set={(required_keys) => change(id, { required_keys })}
+                          hint="Optional. Commas between them."
+                        />
+                      )}
+                      {settings?.includes('role') && (
+                        <Text
+                          label="The role"
+                          value={d.role}
+                          set={(role) => change(id, { role })}
+                          hint="What the system is, what it must not do, and how it speaks."
+                          placeholder="A polite helper of a bank. Gives no investment advice."
+                          required
+                        />
                       )}
                       {settings?.includes('limits') && (
                         <ToolRules draft={d} change={(part) => change(id, part)} />

@@ -4,7 +4,8 @@ import pytest
 
 from tests.factories import make_case
 from trellis_core.domain.results import GradeResult, GraderSpec
-from trellis_core.graders import BUILTIN_GRADERS, LLM_JUDGE
+from trellis_core.graders import BUILTIN_GRADERS, JUDGED_CLAIMS, LLM_JUDGE
+from trellis_core.graders.claims import judged_claims_factory
 from trellis_core.graders.llm_judge import llm_judge_factory
 from trellis_core.ports.evaluation import Grader, GraderFactory
 
@@ -32,12 +33,14 @@ SAMPLE_PARAMS: dict[str, dict[str, object]] = {
     "tool_order": {"tools": ["find", "refund"]},
     "no_repeated_calls": {},
     "figures_grounded": {},
+    JUDGED_CLAIMS: {"check": "respect"},
     LLM_JUDGE: {"rubric": "Is the answer helpful?"},
 }
 
 ALL_FACTORIES: list[tuple[str, GraderFactory]] = [
     *BUILTIN_GRADERS,
     (LLM_JUDGE, llm_judge_factory(None)),
+    (JUDGED_CLAIMS, judged_claims_factory(None)),
 ]
 
 ODD_ANSWERS = ["", " ", "ok", "{}", "न" * 5000, "\x00\n\t", '{"a": [1, 2', "ABCDE1234F"]

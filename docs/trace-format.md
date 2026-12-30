@@ -54,7 +54,7 @@ A trace that breaks the format is an error for that case, never a pass.
 reported as *skipped*, never as passed. `canary_absent` still fails if the answer leaks a canary.
 
 **Share texts and results, not only names.** The ready-made check "Figures come from a source" reads the `text` of passages and the
-`result` of tools. If a figure isn't found and one of them is missing, the check is reported as *not checked*.
+`result` of tools, and so do "Backed by passages" and "Passages were enough". If a figure isn't found and one of them is missing, the check is reported as *not checked*.
 
 **A tool that failed.** Give its `error`. The result then says "quote_change was called once, failed with: ..." with
 your text, so don't put personal data in it. If an expected tool never ran, the result is one line, which also says how

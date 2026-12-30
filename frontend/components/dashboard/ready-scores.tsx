@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { Tag } from '@/components/ui/tag';
 import type { Schemas } from '@/lib/api/client';
-import { sentence } from '@/lib/names';
+import { reason, sentence } from '@/lib/names';
 
 type S = Schemas['SubjectScore'];
 type Row = NonNullable<S['ready']>[number];
@@ -15,7 +15,7 @@ function Counts({ row }: { row?: Row }) {
       {skipped > 0 && `, ${skipped} not checked`}
       {Object.entries(row?.not_checked ?? {}).map(([why, n]) => (
         <p key={why} className="soft">
-          {n} not checked: {sentence(why)}
+          {n} not checked: {sentence(reason(why))}
         </p>
       ))}
     </>
@@ -41,6 +41,12 @@ export function ReadyScores({
         Ready-made checks look at every answer in the same way. They are shown beside the score. One
         marked “counts” can also fail an answer. Choose one to see its answers.
       </p>
+      {rows.some((r) => r.ai) && (
+        <p className="soft">
+          How often the AI grader is right has not been measured yet. Open an answer to read its
+          quotes.
+        </p>
+      )}
       <div className="scroll">
         <table className={subjects.length > 1 ? 'table' : 'table narrow'}>
           <thead>
@@ -69,6 +75,7 @@ export function ReadyScores({
                     <small>{row.metric}</small>
                   </p>
                   {row.counts && <Tag icon="yes">Counts</Tag>}
+                  {row.ai && <Tag icon="dash">AI grader</Tag>}
                 </th>
                 {subjects.map((s) => (
                   <td key={s.subject}>

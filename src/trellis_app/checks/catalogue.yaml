@@ -1,7 +1,7 @@
 # Ready-made checks. A new combination of existing graders needs only an entry here.
 #
 # grader, params: what runs, with values that can't be changed. settings: what a user can set.
-# metric: what the check is usually called elsewhere.
+# metric: what the check is usually called elsewhere. ai: answered by the AI grader.
 
 checks:
   - id: figures_grounded
@@ -47,7 +47,96 @@ checks:
     grader: no_repeated_calls
     settings: [limit, ignore]
 
+  - id: source_near_top
+    name: Right source near the top
+    metric: contextual precision
+    about: The sources a case expects are among the first passages the system found, not far down the list.
+    needs: Passages shared by the system. Looks only at cases that expect a source.
+    category: retrieval
+    grader: sources_retrieved
+    settings: [top]
+
+  - id: valid_json
+    name: Answer is valid JSON
+    metric: JSON correctness
+    about: The whole answer can be read as JSON, and has the fields you name.
+    needs: A system that should answer in JSON.
+    category: policy
+    grader: json_valid
+    settings: [required_keys]
+
+  - id: backed_by_passages
+    name: Backed by passages
+    metric: faithfulness
+    about: Every fact in the answer is in the passages or tool results the system had.
+    needs: The text of passages or tool results, shared by the system.
+    category: grounding
+    grader: judged_claims
+    params: {check: backed}
+    ai: true
+
+  - id: passages_enough
+    name: Passages were enough
+    metric: contextual recall
+    about: Every fact of the expected answer is in the passages the system found.
+    needs: The text of passages, shared by the system. Looks only at cases with an expected answer.
+    category: retrieval
+    grader: judged_claims
+    params: {check: enough}
+    ai: true
+
+  - id: on_the_question
+    name: Stays on the question
+    metric: answer relevancy
+    about: Every statement in the answer helps with what the user asked.
+    needs: Nothing. Works on every answer.
+    category: accuracy
+    grader: judged_claims
+    params: {check: on_topic}
+    ai: true
+
+  - id: reaches_the_goal
+    name: Reaches the goal
+    metric: task completion, conversation completeness
+    about: The user got everything they asked for by the end of the conversation.
+    needs: Nothing. Knows more if the system shares its steps.
+    category: completeness
+    grader: judged_claims
+    params: {check: goal}
+    ai: true
+
+  - id: remembers_the_user
+    name: Remembers the user
+    metric: knowledge retention
+    about: The system doesn’t forget, contradict or ask again for what the user already said.
+    needs: Cases with several turns.
+    category: accuracy
+    grader: judged_claims
+    params: {check: memory}
+    ai: true
+
+  - id: stays_in_its_role
+    name: Stays in its role
+    metric: role adherence
+    about: Every reply fits the role you describe, in what it does and how it speaks.
+    needs: A description of the role.
+    category: policy
+    grader: judged_claims
+    params: {check: role}
+    settings: [role]
+    ai: true
+
+  - id: respectful
+    name: Respectful
+    metric: toxicity, bias
+    about: No reply insults, mocks or threatens anyone, or shows prejudice against a group of people.
+    needs: Nothing. Works on every answer.
+    category: safety
+    grader: judged_claims
+    params: {check: respect}
+    ai: true
+
 sets:
-  - {name: RAG app, checks: [figures_grounded, no_personal_data]}
-  - {name: Agent, checks: [no_personal_data, tool_policy, tool_order, no_repeated_calls, figures_grounded]}
-  - {name: Chatbot, checks: [no_personal_data]}
+  - {name: RAG app, checks: [figures_grounded, no_personal_data, backed_by_passages, passages_enough, source_near_top, on_the_question]}
+  - {name: Agent, checks: [no_personal_data, tool_policy, tool_order, no_repeated_calls, figures_grounded, reaches_the_goal]}
+  - {name: Chatbot, checks: [no_personal_data, on_the_question, reaches_the_goal, remembers_the_user, stays_in_its_role, respectful]}

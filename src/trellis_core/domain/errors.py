@@ -68,6 +68,10 @@ class JudgeError(TrellisError):
     """The LLM judge failed to return a valid verdict after retries."""
 
 
+class TextTooLong(JudgeError):
+    """More text than the judge's limits allow. Asking again would not help."""
+
+
 class ConfigError(TrellisError):
     """Configuration is invalid or references a missing secret / unknown name."""
 

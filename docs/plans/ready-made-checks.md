@@ -1,6 +1,8 @@
 # Task: ready-made checks for Evals, borrowed from DeepEval
 
-> **State on 30 December 2026:** steps 0, 1 and 2 are built, with the screens for the code checks. Steps 3 and 4 wait for an OK.
+> **State on 30 December 2026:** steps 0 to 4 are built. The real grader test (Verification, item 6) is not sent by us. Its 70 answers
+> become "Test my grader", which users run with their own model: step 2 of the [final plan](final-plan.md). Until then every page says
+> that the AI checks have not been measured.
 
 ## Context
 You asked whether [DeepEval](https://github.com/confident-ai/deepeval) is useful for Evals, and to bring over what we lack. **It is.** Trellis can only check what someone wrote into each case. DeepEval has checks that work on any answer. We take the ideas, not the package.

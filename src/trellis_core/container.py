@@ -7,13 +7,14 @@ graders or use cases.
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from types import TracebackType
 from typing import Self
 
 import httpx
 
+from trellis_core.config.logs import redact
 from trellis_core.config.settings import AppConfig
 from trellis_core.domain.errors import ConfigError
 from trellis_core.domain.results import GraderSpec
@@ -24,10 +25,12 @@ from trellis_core.engine.generate_report import GenerateReport
 from trellis_core.engine.regrade_run import RegradeRun
 from trellis_core.engine.run_evaluation import RunEvaluation
 from trellis_core.engine.validate_pack import ValidatePack
-from trellis_core.graders import BUILTIN_GRADERS, LLM_JUDGE
+from trellis_core.graders import BUILTIN_GRADERS, JUDGED_CLAIMS, LLM_JUDGE
+from trellis_core.graders.claims import judged_claims_factory
 from trellis_core.graders.llm_judge import llm_judge_factory
+from trellis_core.judges.claims_judge import OpenAIClaimsJudge, SharedClaimsJudge
 from trellis_core.judges.openai_judge import OpenAIJudge
-from trellis_core.ports.evaluation import Clock, Grader, Judge, Target
+from trellis_core.ports.evaluation import ClaimsJudge, Clock, Grader, Judge, Target
 from trellis_core.registry import GraderRegistry, Registry
 from trellis_core.reporting import BUILTIN_REPORTERS
 from trellis_core.storage.csv_label_reader import CsvLabelSource
@@ -57,7 +60,10 @@ class EngineContainer:
         no_judge: bool = False,
         clock: Clock | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
+        clean: Callable[[str], str] = redact,
     ) -> None:
+        """clean: takes keys out of the passages and steps an AI grader is shown."""
+        self._clean = clean
         self.config = config
         self._env = env if env is not None else os.environ
         self._no_judge = no_judge
@@ -66,6 +72,7 @@ class EngineContainer:
         self._client = httpx.AsyncClient(timeout=httpx.Timeout(120.0), transport=transport)
         self._targets: dict[str, Target] = {}
         self._judge: Judge | None = None
+        self._claims: ClaimsJudge | None = None
         self._judge_built = False
         self._cache: SqliteCache | None = None
         self._graders: GraderRegistry | None = None
@@ -95,6 +102,7 @@ class EngineContainer:
         if self._graders is None:
             self._graders = Registry("grader", BUILTIN_GRADERS)
             self._graders.register(LLM_JUDGE, llm_judge_factory(self.judge()))
+            self._graders.register(JUDGED_CLAIMS, judged_claims_factory(self._claims))
         return self._graders
 
     def build_grader(self, spec: GraderSpec) -> Grader:
@@ -136,6 +144,9 @@ class EngineContainer:
             params=params,
         )
         retrying = RetryingTarget(llm, max_attempts=cfg.max_attempts, timeout_s=cfg.timeout_s)
+        self._claims = SharedClaimsJudge(
+            OpenAIClaimsJudge(retrying, cfg.max_attempts, clean=self._clean)
+        )
         self._cache = SqliteCache(self.config.run.cache_path)
         self._judge = CachingJudge(
             OpenAIJudge(

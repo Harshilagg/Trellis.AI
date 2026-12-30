@@ -80,9 +80,9 @@ export default async function Dataset({ params, searchParams }: SystemProps & Qu
         <section className="panel stack" id="checks">
           <h2>Ready-made checks</h2>
           <p className="soft">
-            They work on any answer, without anything written in a case, and cost no requests. A new
-            run starts with the ones switched on here. Results are shown beside the score, unless
-            you let a check count: then a failure fails the answer.
+            They work on any answer, without anything written in a case. A new run starts with the
+            ones switched on here. Results are shown beside the score, unless you let a check count:
+            then a failure fails the answer.
           </p>
           <ActionForm action={saveChecks.bind(null, id)}>
             <ChecksFields catalogue={catalogue} chosen={dataset.checks ?? []} />

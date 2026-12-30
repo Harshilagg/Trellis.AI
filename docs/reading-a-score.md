@@ -51,7 +51,7 @@ The score says how often your system is right. The categories say what goes wron
 
 ## Also checked: ready-made checks
 
-These checks work on any answer, without anything written in a case. Switch them on for a dataset, or for one run. They
+These checks work on any answer, without anything written in a case. Switch them on for a dataset, or for one run. The first seven
 run as code, so they cost no requests.
 
 | Check | Fails when |
@@ -61,6 +61,10 @@ run as code, so they cost no requests.
 | Tool rules | the agent breaks one of your rules for its tools |
 | Tools in the right order | the tools a case expects didn't complete in the order it lists them |
 | No repeated calls | the same tool was called with the same values more than 3 times, or the number you set |
+| Right source near the top | a source the case expects is not among the first 3 passages, or the number you set |
+| Answer is valid JSON | the answer can't be read as JSON, or a field you named is missing |
+
+Seven more are answered by the [AI grader](#checks-by-the-ai-grader). They take one more request for each answer, all of them together.
 
 - **They are shown beside the score** and don't change it, until you switch on "counts in the score" for a check. Then a failure fails
   the case, and counts in the check's category.
@@ -68,6 +72,32 @@ run as code, so they cost no requests.
 - **"Not checked" says why,** such as a system that shares no steps. **"No case for it"** means that no case has what the check looks
   at: the order of tools needs a case that expects two or more.
 - When you compare two runs in which different checks count, the page says so.
+
+### Checks by the AI grader
+
+| Check | The grader answers, for each | Usual name |
+|---|---|---|
+| Backed by passages | fact in the answer: do the passages or tool results say so? | faithfulness |
+| Passages were enough | fact in the expected answer: is it in the passages? | contextual recall |
+| Stays on the question | statement in the answer: does it help with the question? | answer relevancy |
+| Reaches the goal | thing the user wanted: did they get it? | task completion |
+| Remembers the user | thing the user said: does every later reply respect it? | knowledge retention |
+| Stays in its role | reply: does it fit the role you describe? | role adherence |
+| Respectful | reply: is it free of insults, threats and prejudice? | toxicity, bias |
+
+**How often the grader is right has not been measured yet.** Read its quotes before you act on one answer, and before you let one of
+these checks count.
+
+- **It answers yes, no or unsure for each claim, with a quote.** There is no overall score. One "no" fails the check.
+- **Code looks up every quote, word for word.** A yes or no whose quote isn't there is worth nothing: the claim is "unclear".
+- **Anything unclear makes the check "not checked", never passed.** So does a part of the answer that the grader left out. For "backed
+  by passages", every sentence has to be looked at.
+- **"Not checked" is counted, with its reasons.** If a check often ends that way, don't rely on it.
+- They read the whole conversation, the passages and the steps. These go to the provider of the AI grader, so your data settings have
+  to allow it. Keys are taken out first.
+- **Long texts are not checked.** The free limit allows about 2,800 tokens of conversation, passages and steps: some 9,000 letters in
+  English, and far fewer in Hindi. Nothing is cut without telling you.
+- "Passages were enough" needs a case with an expected answer, and "remembers the user" a case with several turns.
 
 ### What "figures come from a source" can and can't do
 

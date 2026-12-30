@@ -15,6 +15,7 @@ from pydantic import Field, field_validator, model_validator
 from trellis_core.config.logs import SECRET_SHAPES
 from trellis_core.domain.cases import Frozen
 from trellis_core.domain.enums import CheckCategory, Verdict
+from trellis_core.domain.results import ClaimResult
 from trellis_core.targets._traces import TRACE_KEY
 
 
@@ -332,6 +333,7 @@ class ReadyCheck(Frozen):
     needs: str  # what it can't do without
     category: CheckCategory
     settings: list[str] = Field(default_factory=list)  # what can be set
+    ai: bool = False  # answered by the AI grader, so it takes requests and can be wrong
 
 
 class CheckSet(Frozen):
@@ -601,6 +603,7 @@ class CheckScore(Frozen):
     counts: bool
     score: Score  # skipped = not checked. All zero: no case has what it looks at
     not_checked: dict[str, int] = Field(default_factory=dict)  # why, and how often
+    ai: bool = False
 
 
 class SubjectScore(Frozen):
@@ -636,6 +639,7 @@ class GradeView(Frozen):
     point: str = ""  # what the AI grader was asked
     ready: str = ""  # the id of the ready-made check it is
     name: str = ""  # and its name
+    claims: list[ClaimResult] = Field(default_factory=list)  # what the AI grader said, and proved
 
 
 class CaseView(Frozen):

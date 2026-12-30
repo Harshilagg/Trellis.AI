@@ -231,3 +231,17 @@ Short record of choices made while building Trellis Evals, and why.
     A total over its limit only through calls that ended in an error is too (user decision, 2026-12-30).
 107. **Personal data that only a tool returned still fails** (user decision, 2026-12-30). It is another person's data coming out.
     Details in the passages, the reference or the question are ignored by the ready-made check, not by a case's own switch.
+108. **AI checks answer yes or no for each claim, and prove it with a quote that code looks up** (user decision, 2026-12-30). One "no"
+    fails the check. A quote that isn't there, a part left out, or no claims at all: "not checked". The prompt is `judge_claims_v1`.
+109. **All AI checks of an answer share one request,** because the free limit is 95 a day. `CheckService(together=False)` splits them.
+    `tools/grader_test.py` can measure both ways; we split if together turns out less accurate (user decision, 2026-12-30).
+110. **A quote must come from where the proof has to be.** A "backed" yes can only quote a passage or a tool result, never the answer
+    itself. So an order hidden in a passage can't prove what an answer says.
+111. **A text that is too long for the free limit is not sent and not cut.** It would be refused anyway: Groq counts the prompt and the
+    4,096 tokens of allowed output together against 8,000 a minute.
+112. **AI checks that hit the daily limit pause the run,** also when they don't count. Only what is missing is asked the next day.
+113. **Steps that a system's settings say not to store are not kept as quotes either.**
+114. **Trellis is built for people outside the team, who bring their own key** (user decision, 2026-12-30). No key of ours is needed
+    anywhere, and our internal tools will not be part of what a user installs. The order is in `docs/plans/final-plan.md`.
+115. **We match DeepEval first, then go further** (user decision, 2026-12-30). Compared with version 4.3.7. Its DAG is left out.
+116. **We don't send the grader's test answers to a real model** (user decision, 2026-12-30). They become a set that users run themselves.

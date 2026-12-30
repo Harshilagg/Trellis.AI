@@ -267,7 +267,7 @@ export function RunForm({ choices, start }: { choices: RunChoices; start: RunSta
         </label>
         <p className="soft">
           {grader?.ready
-            ? `${grader.name} at ${provider(grader.provider)}. Needed for expected answers and points, not for fixed words.`
+            ? `${grader.name} at ${provider(grader.provider)}. Needed for expected answers, points and the ready-made checks marked “AI grader”, not for fixed words.`
             : 'No AI grader is set up, so only fixed words, tools and formats are checked. That is enough for the public sample.'}
         </p>
         {grading && barred && (
@@ -279,7 +279,8 @@ export function RunForm({ choices, start }: { choices: RunChoices; start: RunSta
               </Link>
             }
           >
-            The grader reads your questions and answers. Allow the provider first.
+            The grader reads your questions and answers, and for some ready-made checks the passages
+            and steps of your system. Allow the provider first.
           </Notice>
         )}
       </fieldset>

@@ -5,7 +5,8 @@ import path from 'node:path';
 export const WEB = 3100;
 export const API = 8700;
 export const BOTS = 8701;
-const home = path.join(tmpdir(), 'trellis-browser-tests');
+/** Where the browser tests keep their data. */
+export const HOME = path.join(tmpdir(), 'trellis-browser-tests');
 
 /** Starts all of Trellis with a store of its own, and some systems to test. Never the user's data. */
 export default defineConfig({
@@ -33,7 +34,7 @@ export default defineConfig({
       timeout: 180_000,
       gracefulShutdown: { signal: 'SIGTERM', timeout: 12_000 },
       env: {
-        TRELLIS_HOME: home,
+        TRELLIS_HOME: HOME,
         TRELLIS_SECRET_KEY: 'only-for-browser-tests-0123456789abcdef',
         TRELLIS_ACCESS_PASSWORD: '',
         // makes models appear as set up. No test starts a run with one, so nothing is ever sent.

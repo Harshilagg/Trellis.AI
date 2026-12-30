@@ -57,12 +57,14 @@ class _Job:
 
 
 def awaits_verdict(result: CaseResult) -> bool:
-    """Answered, but the verdict still depends on a judge call that failed."""
+    """Answered, but a verdict or a ready-made check still needs a judge call that failed."""
+    if result.awaiting_check and result.error is None:
+        return True
     return result.awaiting_judge and result.verdict is Verdict.SKIPPED
 
 
 def is_done(result: CaseResult) -> bool:
-    """Finished for resume: answered, with a verdict no missing judge call could change."""
+    """Finished for resume: answered, and no judge call is missing that would change anything."""
     return result.error is None and not awaits_verdict(result)
 
 

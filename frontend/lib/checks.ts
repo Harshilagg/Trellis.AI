@@ -27,6 +27,9 @@ export interface Draft {
   counts: boolean;
   limit: string;
   ignore: string;
+  top: string;
+  required_keys: string;
+  role: string;
   only: string;
   never: string;
   approval: string;
@@ -56,6 +59,9 @@ export function toDraft(chosen?: Chosen): Draft {
     counts: chosen?.counts ?? false,
     limit: typed(s.limit) || '3',
     ignore: joined(s.ignore),
+    top: typed(s.top) || '3',
+    required_keys: joined(s.required_keys),
+    role: typed(s.role),
     only: joined(s.only),
     never: joined(s.never),
     approval: joined(s.approval),
@@ -87,6 +93,9 @@ export function toChosen(check: string, settings: string[], d: Draft): Chosen {
   const all: Record<string, unknown> = {
     limit: number(d.limit),
     ignore: some(names(d.ignore)),
+    top: number(d.top),
+    required_keys: some(names(d.required_keys)),
+    role: d.role.trim() || undefined,
     only: some(names(d.only)),
     never: some(names(d.never)),
     approval: some(names(d.approval)),

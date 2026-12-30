@@ -2444,6 +2444,11 @@
       },
       "type": "object",
       "title": "Not Checked"
+     },
+     "ai": {
+      "type": "boolean",
+      "title": "Ai",
+      "default": false
      }
     },
     "additionalProperties": false,
@@ -2505,6 +2510,48 @@
     ],
     "title": "ChosenCheck",
     "description": "A ready-made check that is switched on, for a pack or for one run."
+   },
+   "ClaimResult": {
+    "properties": {
+     "claim": {
+      "type": "string",
+      "title": "Claim"
+     },
+     "passed": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Passed"
+     },
+     "evidence": {
+      "type": "string",
+      "title": "Evidence",
+      "default": ""
+     },
+     "source": {
+      "type": "string",
+      "title": "Source",
+      "default": ""
+     },
+     "note": {
+      "type": "string",
+      "title": "Note",
+      "default": ""
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "claim",
+     "passed"
+    ],
+    "title": "ClaimResult",
+    "description": "One claim an AI grader answered, after code looked up its quote. passed=None: unclear."
    },
    "ClientCase": {
     "properties": {
@@ -3052,6 +3099,13 @@
       "type": "string",
       "title": "Name",
       "default": ""
+     },
+     "claims": {
+      "items": {
+       "$ref": "#/components/schemas/ClaimResult"
+      },
+      "type": "array",
+      "title": "Claims"
      }
     },
     "additionalProperties": false,
@@ -3741,6 +3795,11 @@
       },
       "type": "array",
       "title": "Settings"
+     },
+     "ai": {
+      "type": "boolean",
+      "title": "Ai",
+      "default": false
      }
     },
     "additionalProperties": false,

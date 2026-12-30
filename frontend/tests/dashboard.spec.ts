@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
-import { API, BOTS } from '../playwright.config';
+import { execFileSync } from 'node:child_process';
+import { API, BOTS, HOME } from '../playwright.config';
 import { accessible, fits, noSecurity, picture, plainWords } from './helpers';
 
 const BOT = `http://127.0.0.1:${BOTS}`;
@@ -608,7 +609,7 @@ test('ready-made checks are switched on, set, and shown beside the score', async
   await page.getByLabel('Tools to leave out').fill('get_status');
   await good();
   await button('Save the checks').click();
-  await expect(page.getByText('Saved: 5 checks on.')).toBeVisible();
+  await expect(page.getByText('Saved: 6 checks on.')).toBeVisible();
   await page.reload();
   await expect(figures).toBeChecked();
   await expect(page.getByLabel('These tools must never run')).toHaveValue(
@@ -661,6 +662,60 @@ test('ready-made checks are switched on, set, and shown beside the score', async
   await page.getByLabel('Earlier run').selectOption({ index: 0 });
   await button('Compare').click();
   await expect(page.getByText('Different ready-made checks count in these two runs')).toBeVisible();
+  await good();
+});
+
+test('AI checks say what they need, and show every claim with its quote', async () => {
+  test.setTimeout(150_000);
+  await page.goto('/evals/datasets');
+  await page.getByRole('link', { name: 'Bookings' }).click();
+  await button('Chatbot').click();
+  await expect(page.getByText('Stays in its role needs a description.')).toBeVisible();
+  await page.getByLabel('The role').fill('A polite helper of an airline');
+  await expect(page.getByText(/^faithfulness · AI grader$/)).toBeVisible();
+  await expect(page.getByText(/How often it is right has not been measured/)).toBeVisible();
+  await good();
+  await button('Save the checks').click();
+  await expect(page.getByText('Saved: 6 checks on.')).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel('The role')).toHaveValue('A polite helper of an airline');
+
+  await page.getByRole('link', { name: 'New run' }).click();
+  await page.getByLabel('Support bot').check();
+  await expect(page.getByText('5 of them need the AI grader')).toBeVisible();
+  await button('Change for this run').click();
+  await page.getByRole('checkbox', { name: /^Backed by passages/ }).check();
+  await page.getByRole('checkbox', { name: /^Right source near the top/ }).check();
+  await expect(page.getByLabel('Look at the first passages, how many')).toHaveValue('3');
+  await run('claims');
+  await expect(page.getByText(/these checks need the AI grader, which is off/i)).toBeVisible();
+  await good();
+  await button('Start the run').click();
+  await expect(page.getByRole('heading', { name: 'Score', exact: true })).toBeVisible({
+    timeout: 40_000,
+  });
+  const row = (name: RegExp) => page.getByRole('row', { name });
+  await expect(row(/^Respectful/)).toContainText('1 not checked: This run had no AI grader');
+  await expect(row(/^Right source/)).toContainText('No case for it');
+
+  execFileSync('uv', ['run', 'python', 'frontend/tests/claims.py'], {
+    cwd: '..',
+    env: { ...process.env, TRELLIS_HOME: HOME },
+  });
+  await page.reload();
+  await expect(row(/^Backed by passages/)).toContainText('0 passed, 1 failed');
+  await good();
+  await page.getByRole('link', { name: 'Backed by passages' }).click();
+  await page.getByRole('link', { name: 'Move me to SKL104' }).click();
+  const backed = row(/^Backed by passages/);
+  await expect(backed.getByText('“Refunds take 5 days” (Passage 1)')).toBeVisible();
+  await expect(backed.getByText('its quote is not in the texts')).toBeVisible();
+  // a check that passed is folded
+  await expect(page.getByText('The reply is polite.')).toBeHidden();
+  await row(/^Respectful/)
+    .getByText('1 claim, with its quote')
+    .click();
+  await expect(page.getByText('The reply is polite.')).toBeVisible();
   await good();
 });
 

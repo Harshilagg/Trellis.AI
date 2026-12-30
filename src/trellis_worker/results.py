@@ -7,7 +7,7 @@ from trellis_app.ports import WorkerStore
 from trellis_core.domain.cases import TestPack
 from trellis_core.domain.errors import RunNotFoundError
 from trellis_core.domain.reports import RunManifest
-from trellis_core.domain.results import CaseResult
+from trellis_core.domain.results import CaseResult, ClaimResult
 
 
 class RunStore:
@@ -44,7 +44,7 @@ class RunStore:
     def append(self, run_id: str, result: CaseResult) -> None:
         """Save an answer, after grading, without secrets and without an unwanted trace."""
         if not self._keep_traces:
-            result = result.model_copy(update={"trace": None})
+            result = _without_trace(result)
         self._store.save_result(self._workspace, run_id, redact_result(result, self._secrets))
 
     def load_results(self, run_id: str) -> list[CaseResult]:
@@ -54,3 +54,22 @@ class RunStore:
     def write_artifact(self, run_id: str, filename: str, content: str) -> None:
         """Not used: reports are made on request."""
         raise NotImplementedError
+
+
+def _without_trace(result: CaseResult) -> CaseResult:
+    """Also without what an AI grader quoted from the trace."""
+
+    def drop(claim: ClaimResult) -> ClaimResult:
+        if not claim.source.startswith(("Passage ", "Step ")):
+            return claim
+        return claim.model_copy(update={"evidence": "", "note": "the quote was not stored"})
+
+    grades = [
+        g.model_copy(
+            update={"result": g.result.model_copy(update={"claims": [*map(drop, g.result.claims)]})}
+        )
+        if g.result.claims
+        else g
+        for g in result.grades
+    ]
+    return result.model_copy(update={"trace": None, "grades": grades})

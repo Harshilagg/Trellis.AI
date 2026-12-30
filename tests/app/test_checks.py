@@ -18,6 +18,10 @@ ALL = [
     {"check": "tool_order"},
     {"check": "no_repeated_calls", "settings": {"limit": 2, "ignore": ["status"]}},
 ]
+AI = [
+    "backed_by_passages", "passages_enough", "on_the_question", "reaches_the_goal",
+    "remembers_the_user", "stays_in_its_role", "respectful",
+]  # fmt: skip
 PLAIN: dict[str, Any] = {"id": "p", "question": "What is the fee?", "must_include": ["fee"]}
 ORDERED = {**PLAIN, "id": "o", "expected_tools": [{"tool": "find"}, {"tool": "refund"}]}
 
@@ -64,7 +68,8 @@ class Setup:
 def test_the_catalogue_and_its_sets(trellis: Trellis) -> None:
     found = trellis.get("/checks")
     ids = [c["id"] for c in found["checks"]]
-    assert ids == [c["check"] for c in ALL]
+    assert ids == [c["check"] for c in ALL] + ["source_near_top", "valid_json"] + AI
+    assert [c["id"] for c in found["checks"] if c["ai"]] == AI
     assert all(c["name"] and c["metric"] and c["about"] and c["needs"] for c in found["checks"])
     assert [s["name"] for s in found["sets"]] == ["RAG app", "Agent", "Chatbot"]
     for one in found["sets"]:

@@ -55,6 +55,16 @@ class PointResult(Frozen):
     reason: str = ""
 
 
+class ClaimResult(Frozen):
+    """One claim an AI grader answered, after code looked up its quote. passed=None: unclear."""
+
+    claim: str
+    passed: bool | None
+    evidence: str = ""  # quoted word for word, unless `note` says otherwise
+    source: str = ""  # where the quote stands, for people
+    note: str = ""
+
+
 class GradeResult(Frozen):
     """A grader's verdict. passed=None means skipped (excluded from pass rates)."""
 
@@ -62,13 +72,16 @@ class GradeResult(Frozen):
     score: float = Field(ge=0.0, le=1.0)
     reason: str = ""
     points: list[PointResult] | None = None  # from a judge that was asked point by point
+    claims: list[ClaimResult] | None = None  # from one that was asked claim by claim
 
     @model_serializer(mode="wrap")
     def _omit_default(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        """Write `points` only when there are any, so files of other results stay the same."""
+        """Write these only when there are any, so files of other results stay the same."""
         data: dict[str, Any] = handler(self)
         if self.points is None:
             data.pop("points", None)
+        if self.claims is None:
+            data.pop("claims", None)
         return data
 
     @classmethod
@@ -174,6 +187,14 @@ class CaseResult(Frozen):
             g.result.passed is None
             and not g.optional
             and g.result.reason.startswith(JUDGE_ERROR_PREFIX)
+            for g in self.grades
+        )
+
+    @property
+    def awaiting_check(self) -> bool:
+        """The AI grader could not be asked for a ready-made check, whether it counts or not."""
+        return any(
+            g.check and g.result.passed is None and g.result.reason.startswith(JUDGE_ERROR_PREFIX)
             for g in self.grades
         )
 

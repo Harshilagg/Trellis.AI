@@ -47,6 +47,8 @@ def redact_result(result: CaseResult, secrets: Iterable[str] = ()) -> CaseResult
         grade["result"]["reason"] = clean(grade["result"]["reason"], secrets)
         for point in grade["result"].get("points") or []:
             point["reason"] = clean(point["reason"], secrets)
+        if claims := grade["result"].get("claims"):
+            grade["result"]["claims"] = clean(claims, secrets)
     return CaseResult.model_validate(data)
 
 
@@ -58,7 +60,7 @@ def blank_answers(result: CaseResult, note: str) -> CaseResult:
         # a verdict that never came must still be seen as missing, or the score would change
         missing = grade.reason.startswith(JUDGE_ERROR_PREFIX)
         reason = f"{JUDGE_ERROR_PREFIX}: {note}" if missing else note
-        return grade.model_copy(update={"reason": reason, "points": points})
+        return grade.model_copy(update={"reason": reason, "points": points, "claims": None})
 
     grades = [g.model_copy(update={"result": blank(g.result)}) for g in result.grades]
     return result.model_copy(

@@ -6,10 +6,11 @@ cost and token counting are separate, and the Judge knows nothing about caching.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import datetime
 from typing import Protocol, runtime_checkable
 
+from trellis_core.domain.claims import ClaimCheck, ClaimsRequest, SaidCheck
 from trellis_core.domain.reports import RenderedReport, RunManifest, RunReport
 from trellis_core.domain.results import (
     CaseResult,
@@ -18,6 +19,7 @@ from trellis_core.domain.results import (
     HumanLabel,
     JudgeIdentity,
     JudgeRequest,
+    Message,
     TargetRequest,
     TargetResponse,
     TestCase,
@@ -77,6 +79,17 @@ class TraceGrader(Grader, Protocol):
         ...
 
 
+@runtime_checkable
+class ConversationGrader(Grader, Protocol):
+    """A grader that reads every turn, and the trace if there is one."""
+
+    async def grade_conversation(
+        self, case: TestCase, answer: str, trace: Trace | None, messages: Sequence[Message]
+    ) -> GradeResult:
+        """Grade the conversation. messages is empty if only the last answer is known."""
+        ...
+
+
 GraderFactory = Callable[[GraderSpec], Grader]
 """Builds a configured Grader from a GraderSpec (validating its params)."""
 
@@ -92,6 +105,15 @@ class Judge(Protocol):
 
     async def judge(self, request: JudgeRequest) -> GradeResult:
         """Return a verdict, or raise JudgeError."""
+        ...
+
+
+@runtime_checkable
+class ClaimsJudge(Protocol):
+    """Asks an LLM for claims with quotes."""
+
+    async def ask(self, request: ClaimsRequest) -> dict[ClaimCheck, SaidCheck]:
+        """What it said for each check, unverified. Raises JudgeError."""
         ...
 
 

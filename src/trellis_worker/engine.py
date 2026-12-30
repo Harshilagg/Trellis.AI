@@ -22,7 +22,7 @@ from trellis_core.domain.results import CaseResult, JudgeIdentity
 from trellis_core.engine.case_executor import CaseExecutor
 from trellis_core.engine.run_evaluation import RunEvaluation, RunOutcome, RunRequest
 from trellis_core.engine.validate_pack import ValidatePack
-from trellis_core.graders import LLM_JUDGE
+from trellis_core.graders import JUDGED_CLAIMS, LLM_JUDGE
 from trellis_core.guard.llm_guard import (
     Budget,
     GuardedTransport,
@@ -31,6 +31,7 @@ from trellis_core.guard.llm_guard import (
     verify_free,
 )
 from trellis_core.guard.llm_models import LLM
+from trellis_core.judges.claims_judge import CLAIMS_VERSION
 from trellis_core.judges.openai_judge import POINTS_VERSION
 from trellis_core.ports.evaluation import Clock, ProgressListener
 from trellis_core.ports.evaluation import Target as EngineTarget
@@ -122,16 +123,15 @@ class JobRunner:
         return self._finish(outcome, judge)
 
     def _identity(self, run: Run, judge: JudgeIdentity) -> JudgeIdentity:
-        """The judge and the prompts this run needs: one for points, one for whole rubrics."""
-        asked = [
-            g.params
-            for case in self._store.run_cases(run.workspace_id, run.id).cases
-            for g in case.graders
-            if g.type == LLM_JUDGE
-        ]
+        """The judge and the prompts this run needs: for points, whole rubrics and claims."""
+        cases = self._store.run_cases(run.workspace_id, run.id).cases
+        graders = [g for case in cases for g in case.graders]
+        asked = [g.params for g in graders if g.type == LLM_JUDGE]
         used = [POINTS_VERSION] if any("points" in p for p in asked) else []
         if any("rubric" in p for p in asked) or not used:
             used.append(judge.prompt_version)
+        if any(g.type == JUDGED_CLAIMS for g in graders):
+            used.append(CLAIMS_VERSION)
         return judge.model_copy(update={"prompt_version": ", ".join(used)})
 
     def _refused(self, run: Run) -> list[str]:
@@ -172,7 +172,12 @@ class JobRunner:
             [key] if key else [],
         )
         async with EngineContainer(
-            config, env=self._env, no_judge=judge is None, clock=self._clock, transport=guard
+            config,
+            env=self._env,
+            no_judge=judge is None,
+            clock=self._clock,
+            transport=guard,
+            clean=lambda text: clean_text(text, [key] if key else []),
         ) as engine:
             if target is None:
                 yield engine, {}, results
@@ -209,7 +214,7 @@ class JobRunner:
         if skipped := outcome.manifest.skipped_models:
             when = max(self._budget.free_at(self._budget.models.get(m)) for m in skipped)
             return self._paused(when, "; ".join(f"{m}: {why}" for m, why in skipped.items()))
-        waiting = [r for r in outcome.results if r.awaiting_judge]
+        waiting = [r for r in outcome.results if r.awaiting_judge or r.awaiting_check]
         if waiting and judge is not None:
             free = self._budget.free_at(judge)
             if free > self._budget.ledger.now():  # else the judge is there but fails

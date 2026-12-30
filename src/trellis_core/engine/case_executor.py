@@ -26,6 +26,7 @@ from trellis_core.domain.traces import Trace
 from trellis_core.engine.conversation import Conversation, talk
 from trellis_core.ports.evaluation import (
     Clock,
+    ConversationGrader,
     CostEstimator,
     Grader,
     Target,
@@ -80,7 +81,7 @@ class CaseExecutor:
         latency = (self._clock.monotonic() - start) * 1000
         answer = said.answers[-1]
         usage = said.usage or self._estimate_usage(case, said)
-        grades = await grade_answer(prepared, answer, said.trace)
+        grades = await grade_answer(prepared, answer, said.trace, said.messages)
         return CaseResult(
             **base,
             answer=answer,
@@ -115,13 +116,16 @@ def build_request(case: TestCase, system_prompt: str | None = None) -> TargetReq
 
 
 async def grade_answer(
-    prepared: PreparedCase, answer: str, trace: Trace | None = None
+    prepared: PreparedCase,
+    answer: str,
+    trace: Trace | None = None,
+    messages: Sequence[Message] = (),
 ) -> list[GraderOutcome]:
     """Apply every grader of a case to one answer (and its trace, if there is one)."""
     return list(
         await asyncio.gather(
             *(
-                _safe_grade(s, grader, prepared.case, answer, trace)
+                _safe_grade(s, grader, prepared.case, answer, trace, messages)
                 for s, grader in prepared.graders
             )
         )
@@ -130,12 +134,13 @@ async def grade_answer(
 
 async def finish_grades(prepared: PreparedCase, saved: CaseResult) -> list[GraderOutcome]:
     """Ask only the judge calls that failed; every grade already decided stays as it is."""
+    said = saved.transcript or []
     waiting = [g.result.reason.startswith(JUDGE_ERROR_PREFIX) for g in saved.grades]
     if [g.grader for g in saved.grades] != [s.type for s, _ in prepared.graders]:
-        return await grade_answer(prepared, saved.answer or "", saved.trace)
+        return await grade_answer(prepared, saved.answer or "", saved.trace, said)
     todo = [pair for pair, wait in zip(prepared.graders, waiting, strict=True) if wait]
     fresh = iter(
-        await grade_answer(PreparedCase(prepared.case, todo), saved.answer or "", saved.trace)
+        await grade_answer(PreparedCase(prepared.case, todo), saved.answer or "", saved.trace, said)
     )
     return [
         next(fresh) if wait else grade for grade, wait in zip(saved.grades, waiting, strict=True)
@@ -143,11 +148,18 @@ async def finish_grades(prepared: PreparedCase, saved: CaseResult) -> list[Grade
 
 
 async def _safe_grade(
-    spec: GraderSpec, grader: Grader, case: TestCase, answer: str, trace: Trace | None
+    spec: GraderSpec,
+    grader: Grader,
+    case: TestCase,
+    answer: str,
+    trace: Trace | None,
+    messages: Sequence[Message],
 ) -> GraderOutcome:
     """A crashing grader is a bug in Trellis, not in the model: record it as skipped."""
     try:
-        if trace is not None and isinstance(grader, TraceGrader):
+        if isinstance(grader, ConversationGrader):
+            result = await grader.grade_conversation(case, answer, trace, messages)
+        elif trace is not None and isinstance(grader, TraceGrader):
             result = await grader.grade_trace(case, answer, trace)
         else:
             result = await grader.grade(case, answer)
