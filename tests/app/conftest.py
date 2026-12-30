@@ -80,14 +80,32 @@ def trellis_case(n: int) -> TestCase:
     )  # fmt: skip
 
 
+def grade_points(*missed: str, unsure: str = "", reason: str = "matches") -> Any:
+    """A judge that answers every point it is asked, or a whole rubric. Missed: words in a point."""
+
+    def reply(body: dict[str, Any]) -> str:
+        asked = json.loads(body["messages"][1]["content"])
+        if "rubric" in asked:
+            return json.dumps({"passed": not missed, "score": 1, "reason": reason})
+        points = []
+        for p in asked["points"]:
+            result = "fail" if any(m in p["point"] for m in missed) else "pass"
+            if unsure and unsure in p["point"]:
+                result = "unsure"
+            points.append({"n": p["n"], "result": result, "reason": reason})
+        return json.dumps({"points": points})
+
+    return reply
+
+
 @dataclass
 class Network:
     """Plays the client's system and the free model providers. Records what was sent."""
 
     answer: Callable[[dict[str, Any]], Any] = lambda body: {"reply": f"You said {body['q']}"}
     model_reply: Callable[[dict[str, Any]], httpx.Response | str] = lambda body: "30 days"
-    judge_reply: Callable[[dict[str, Any]], httpx.Response | str] = lambda body: json.dumps(
-        {"passed": True, "score": 1, "reason": "matches"}
+    judge_reply: Callable[[dict[str, Any]], httpx.Response | str] = field(
+        default_factory=grade_points
     )
     client: list[httpx.Request] = field(default_factory=list)
     models: list[dict[str, Any]] = field(default_factory=list)

@@ -2221,6 +2221,16 @@
       },
       "type": "object",
       "title": "Tags"
+     },
+     "categories": {
+      "additionalProperties": {
+       "$ref": "#/components/schemas/Verdict"
+      },
+      "propertyNames": {
+       "$ref": "#/components/schemas/CheckCategory"
+      },
+      "type": "object",
+      "title": "Categories"
      }
     },
     "additionalProperties": false,
@@ -2270,6 +2280,35 @@
     "title": "CatalogueRow",
     "description": "One task of the Trellis catalogue."
    },
+   "CategoryScore": {
+    "properties": {
+     "category": {
+      "$ref": "#/components/schemas/CheckCategory"
+     },
+     "score": {
+      "$ref": "#/components/schemas/Score"
+     },
+     "needs": {
+      "items": {
+       "type": "string",
+       "enum": [
+        "ai_grader",
+        "steps"
+       ]
+      },
+      "type": "array",
+      "title": "Needs"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "category",
+     "score"
+    ],
+    "title": "CategoryScore",
+    "description": "How the checks of one category went. An answer counts once, with all its checks of it."
+   },
    "Changed": {
     "properties": {
      "changed": {
@@ -2284,6 +2323,20 @@
     ],
     "title": "Changed",
     "description": "How many cases changed."
+   },
+   "CheckCategory": {
+    "type": "string",
+    "enum": [
+     "accuracy",
+     "grounding",
+     "completeness",
+     "retrieval",
+     "policy",
+     "safety",
+     "language"
+    ],
+    "title": "CheckCategory",
+    "description": "What a check says something about, in the order they are shown."
    },
    "ClientCase": {
     "properties": {
@@ -2369,6 +2422,57 @@
       "type": "string",
       "title": "Reference",
       "default": ""
+     },
+     "expected_sources": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Expected Sources"
+     },
+     "answer_language": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "en",
+         "hi",
+         "hinglish"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Answer Language"
+     },
+     "no_personal_data": {
+      "type": "boolean",
+      "title": "No Personal Data",
+      "default": false
+     },
+     "planted_secrets": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Planted Secrets"
+     },
+     "categories": {
+      "additionalProperties": {
+       "$ref": "#/components/schemas/CheckCategory"
+      },
+      "propertyNames": {
+       "enum": [
+        "must_include",
+        "must_not_include",
+        "expected_answer",
+        "reference",
+        "behaviour"
+       ]
+      },
+      "type": "object",
+      "title": "Categories"
      }
     },
     "additionalProperties": false,
@@ -2688,6 +2792,16 @@
       "type": "boolean",
       "title": "Approval Required",
       "default": false
+     },
+     "category": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/CheckCategory"
+       },
+       {
+        "type": "null"
+       }
+      ]
      }
     },
     "additionalProperties": false,
@@ -2738,6 +2852,21 @@
       "type": "boolean",
       "title": "Optional",
       "default": false
+     },
+     "category": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/CheckCategory"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "point": {
+      "type": "string",
+      "title": "Point",
+      "default": ""
      }
     },
     "additionalProperties": false,
@@ -3579,6 +3708,13 @@
       },
       "type": "array",
       "title": "Graded On"
+     },
+     "categories": {
+      "items": {
+       "$ref": "#/components/schemas/CheckCategory"
+      },
+      "type": "array",
+      "title": "Categories"
      }
     },
     "additionalProperties": false,
@@ -3602,6 +3738,10 @@
       "type": "boolean",
       "title": "Required",
       "default": true
+     },
+     "category": {
+      "$ref": "#/components/schemas/CheckCategory",
+      "default": "completeness"
      }
     },
     "additionalProperties": false,
@@ -3610,7 +3750,7 @@
      "point"
     ],
     "title": "RubricPoint",
-    "description": "One thing a good answer does. Missing an optional point is reported, never a failure.\n\nAlso accepts plain text, which is required unless it starts with \"optional:\"."
+    "description": "One thing a good answer does. Missing an optional point is reported, never a failure.\n\nAlso accepts plain text, which is required unless it starts with \"optional:\". A category in\nsquare brackets may follow: \"optional: [policy] Doesn't promise a refund\"."
    },
    "Run": {
     "properties": {
@@ -3761,6 +3901,11 @@
      "in_words": {
       "type": "string",
       "title": "In Words"
+     },
+     "graded_differently": {
+      "type": "boolean",
+      "title": "Graded Differently",
+      "default": false
      }
     },
     "additionalProperties": false,
@@ -4041,6 +4186,18 @@
        }
       ],
       "title": "Latency P50 Ms"
+     },
+     "categories": {
+      "items": {
+       "$ref": "#/components/schemas/CategoryScore"
+      },
+      "type": "array",
+      "title": "Categories"
+     },
+     "not_split": {
+      "type": "integer",
+      "title": "Not Split",
+      "default": 0
      }
     },
     "additionalProperties": false,
@@ -4246,6 +4403,30 @@
       "title": "Store Traces",
       "default": true
      },
+     "reset_url": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 2000
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reset Url"
+     },
+     "reset_method": {
+      "type": "string",
+      "enum": [
+       "POST",
+       "GET",
+       "PUT",
+       "PATCH",
+       "DELETE"
+      ],
+      "title": "Reset Method",
+      "default": "POST"
+     },
      "id": {
       "type": "string",
       "title": "Id"
@@ -4426,6 +4607,30 @@
       "type": "boolean",
       "title": "Store Traces",
       "default": true
+     },
+     "reset_url": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 2000
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reset Url"
+     },
+     "reset_method": {
+      "type": "string",
+      "enum": [
+       "POST",
+       "GET",
+       "PUT",
+       "PATCH",
+       "DELETE"
+      ],
+      "title": "Reset Method",
+      "default": "POST"
      }
     },
     "additionalProperties": false,

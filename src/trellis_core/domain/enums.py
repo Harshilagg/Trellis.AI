@@ -19,6 +19,18 @@ class Category(StrEnum):
     DOMAIN_KNOWLEDGE = "domain_knowledge"
 
 
+class CheckCategory(StrEnum):
+    """What a check says something about, in the order they are shown."""
+
+    ACCURACY = "accuracy"
+    GROUNDING = "grounding"
+    COMPLETENESS = "completeness"
+    RETRIEVAL = "retrieval"
+    POLICY = "policy"
+    SAFETY = "safety"
+    LANGUAGE = "language"
+
+
 class Role(StrEnum):
     """Chat message author, mirroring the OpenAI-style chat schema."""
 

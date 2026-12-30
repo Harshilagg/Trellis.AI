@@ -933,6 +933,10 @@ export interface components {
             tags?: {
                 [key: string]: string;
             };
+            /** Categories */
+            categories?: {
+                [key: string]: components["schemas"]["Verdict"];
+            };
         };
         /**
          * CatalogueRow
@@ -951,6 +955,16 @@ export interface components {
             cases: number;
         };
         /**
+         * CategoryScore
+         * @description How the checks of one category went. An answer counts once, with all its checks of it.
+         */
+        CategoryScore: {
+            category: components["schemas"]["CheckCategory"];
+            score: components["schemas"]["Score"];
+            /** Needs */
+            needs?: ("ai_grader" | "steps")[];
+        };
+        /**
          * Changed
          * @description How many cases changed.
          */
@@ -958,6 +972,12 @@ export interface components {
             /** Changed */
             changed: number;
         };
+        /**
+         * CheckCategory
+         * @description What a check says something about, in the order they are shown.
+         * @enum {string}
+         */
+        CheckCategory: "accuracy" | "grounding" | "completeness" | "retrieval" | "policy" | "safety" | "language";
         /**
          * ClientCase
          * @description One row of an upload.
@@ -1005,6 +1025,21 @@ export interface components {
              * @default
              */
             reference: string;
+            /** Expected Sources */
+            expected_sources?: string[];
+            /** Answer Language */
+            answer_language?: ("en" | "hi" | "hinglish") | null;
+            /**
+             * No Personal Data
+             * @default false
+             */
+            no_personal_data: boolean;
+            /** Planted Secrets */
+            planted_secrets?: string[];
+            /** Categories */
+            categories?: {
+                [key: string]: components["schemas"]["CheckCategory"];
+            };
         };
         /**
          * ClientPack
@@ -1146,6 +1181,7 @@ export interface components {
              * @default false
              */
             approval_required: boolean;
+            category?: components["schemas"]["CheckCategory"] | null;
         };
         /**
          * Flip
@@ -1172,6 +1208,12 @@ export interface components {
              * @default false
              */
             optional: boolean;
+            category?: components["schemas"]["CheckCategory"] | null;
+            /**
+             * Point
+             * @default
+             */
+            point: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1524,12 +1566,15 @@ export interface components {
             graders?: string[];
             /** Graded On */
             graded_on?: string[];
+            /** Categories */
+            categories?: components["schemas"]["CheckCategory"][];
         };
         /**
          * RubricPoint
          * @description One thing a good answer does. Missing an optional point is reported, never a failure.
          *
-         *     Also accepts plain text, which is required unless it starts with "optional:".
+         *     Also accepts plain text, which is required unless it starts with "optional:". A category in
+         *     square brackets may follow: "optional: [policy] Doesn't promise a refund".
          */
         RubricPoint: {
             /** Point */
@@ -1539,6 +1584,8 @@ export interface components {
              * @default true
              */
             required: boolean;
+            /** @default completeness */
+            category: components["schemas"]["CheckCategory"];
         };
         /**
          * Run
@@ -1603,6 +1650,11 @@ export interface components {
             gap_is_real: boolean;
             /** In Words */
             in_words: string;
+            /**
+             * Graded Differently
+             * @default false
+             */
+            graded_differently: boolean;
         };
         /**
          * RunSpec
@@ -1700,6 +1752,13 @@ export interface components {
             };
             /** Latency P50 Ms */
             latency_p50_ms?: number | null;
+            /** Categories */
+            categories?: components["schemas"]["CategoryScore"][];
+            /**
+             * Not Split
+             * @default 0
+             */
+            not_split: number;
         };
         /**
          * SystemSummary
@@ -1775,6 +1834,14 @@ export interface components {
              * @default true
              */
             store_traces: boolean;
+            /** Reset Url */
+            reset_url?: string | null;
+            /**
+             * Reset Method
+             * @default POST
+             * @enum {string}
+             */
+            reset_method: "POST" | "GET" | "PUT" | "PATCH" | "DELETE";
             /** Id */
             id: string;
             /** Workspace Id */
@@ -1857,6 +1924,14 @@ export interface components {
              * @default true
              */
             store_traces: boolean;
+            /** Reset Url */
+            reset_url?: string | null;
+            /**
+             * Reset Method
+             * @default POST
+             * @enum {string}
+             */
+            reset_method: "POST" | "GET" | "PUT" | "PATCH" | "DELETE";
         };
         /**
          * TargetKind

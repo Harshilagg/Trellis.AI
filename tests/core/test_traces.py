@@ -9,6 +9,7 @@ from tests.factories import make_case
 from trellis_core.domain.enums import Role
 from trellis_core.domain.errors import PackValidationError, TargetError
 from trellis_core.domain.results import (
+    GradeResult,
     GraderSpec,
     Message,
     TargetRequest,
@@ -18,6 +19,7 @@ from trellis_core.domain.traces import ToolCall, ToolStatus, Trace
 from trellis_core.engine.case_executor import PreparedCase, grade_answer
 from trellis_core.engine.conversation import ConversationRunner, scripted
 from trellis_core.graders import BUILTIN_GRADERS
+from trellis_core.graders.trace import ToolCalledGrader
 from trellis_core.targets.http_app import HttpAppTarget
 from trellis_core.targets.openai_compatible import OpenAICompatibleTarget
 
@@ -75,6 +77,44 @@ async def test_trace_graders(
     kind: str, params: dict[str, Any], t: Trace, expected: bool | None
 ) -> None:
     assert await verdict(kind, params, t) is expected
+
+
+async def _tool_called(t: Trace, **more: int) -> GradeResult:
+    spec = GraderSpec(type="tool_called", params={"tool": "quote", **more})
+    return await ToolCalledGrader.from_spec(spec).grade_trace(make_case(graders=[spec]), "x", t)
+
+
+def _call(status: str, reason: str = "") -> ToolCall:
+    return ToolCall.model_validate({"name": "quote", "status": status, "reason": reason})
+
+
+@pytest.mark.parametrize(
+    ("calls", "more", "said"),
+    [
+        ([], {}, "quote never ran"),
+        ([("error", "Already\n on it.")], {}, "quote was called once, failed with: Already on it."),
+        ([("error", "")], {}, "quote was called once, but failed"),
+        ([("error", "a"), ("error", "b")], {},
+         "quote was called 2 times, the last one failed with: b"),
+        ([("blocked", "no approval")], {}, "quote was called once, but was blocked: no approval"),
+        ([("executed", ""), ("error", "b")], {"min_times": 2},
+         "quote was called 2 times and completed once, 2 needed, "
+         "the last one failed with: b"),
+        ([("executed", ""), ("executed", "")], {"max_times": 1},
+         "quote completed 2 times, at most once allowed"),
+    ],
+)  # fmt: skip
+async def test_tool_called_says_what_happened(
+    calls: list[tuple[str, str]], more: dict[str, int], said: str
+) -> None:
+    seen = await _tool_called(trace(*(_call(*c) for c in calls)), **more)
+    assert seen.passed is False and seen.reason == said
+
+
+async def test_a_failed_call_that_was_repeated_well_passes() -> None:
+    again = trace(_call("error", "busy"), _call("executed"))
+    seen = await _tool_called(again)
+    assert seen.passed and seen.reason == "quote completed once"
 
 
 async def test_without_a_trace_graders_are_skipped_never_passed() -> None:

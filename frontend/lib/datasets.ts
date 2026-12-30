@@ -12,6 +12,8 @@ const text = (data: FormData, name: string) => {
   return typeof value === 'string' ? value.trim() : '';
 };
 
+const MOVED = ['must_include', 'must_not_include', 'expected_answer', 'reference', 'behaviour'];
+
 export async function createDataset(_: FormState, data: FormData): Promise<FormState> {
   const made = await attempt(
     (await api()).POST('/api/v1/packs', { body: { name: text(data, 'name') } }),
@@ -107,6 +109,9 @@ export async function saveCase(
       return { error: 'Expected tools isn’t a valid JSON list. Compare it with the example.' };
     }
   }
+  const moved = Object.fromEntries(
+    MOVED.map((name) => [name, text(data, `category_${name}`)]).filter(([, to]) => to),
+  ) as Schemas['ClientCase']['categories'];
   const saved = await attempt(
     (await api()).PUT('/api/v1/packs/{pack_id}/cases/{case_id}', {
       params: { path: { pack_id: dataset, case_id: id } },
@@ -125,6 +130,11 @@ export async function saveCase(
         must_not_include: toLines(text(data, 'must_not_include')),
         turns: toLines(text(data, 'turns')),
         expected_tools: tools,
+        expected_sources: toLines(text(data, 'expected_sources')),
+        answer_language: (text(data, 'answer_language') || null) as 'en' | 'hi' | 'hinglish' | null,
+        no_personal_data: data.has('no_personal_data'),
+        planted_secrets: toLines(text(data, 'planted_secrets')),
+        categories: moved,
       },
     }),
   );

@@ -79,7 +79,8 @@ Client data is never sent to the database that holds the makers' own test cases.
 ## Testing a live system
 
 A test sends real requests. An agent that can act may really send an email or issue a refund. Use a test
-copy. You are warned before a run on a production system, and sends an agent each question only once.
+copy. You are warned before a run on a production system, and an agent gets each question only once. A reset address is
+called only if you set one, and only before a run.
 
 ## Planned
 

@@ -17,6 +17,7 @@ from trellis_app.domain.client_cases import (
     RowReport,
     StoredClientCase,
     UploadReport,
+    categories_of,
     fingerprint,
     from_csv_row,
     graders_for,
@@ -181,8 +182,11 @@ class PackService:
         needed = [s.type for s in specs if not s.optional]
         if set(needed) <= {JUDGE}:
             warnings.append("only the judge can grade this case: with the judge off it is skipped")
-        if case.expected_tools:
-            warnings.append("needs a trace from the system: without one, tool checks are skipped")
+        if case.expected_tools or case.expected_sources:
+            warnings.append(
+                "needs a trace from the system: without one, checks on tools and sources "
+                "are skipped"
+            )
         if case.reference and JUDGE not in needed:
             warnings.append(
                 "the reference is only shown, not checked: add expected_answer or rubric"
@@ -195,6 +199,7 @@ class PackService:
         return RowReport(
             row=row, case_id=case.id, ok=True, change=change, warnings=warnings,
             graders=[s.type for s in specs], graded_on=[in_words(s) for s in specs],
+            categories=categories_of(specs),
         )  # fmt: skip
 
     # ------------------------------------------------------------ review

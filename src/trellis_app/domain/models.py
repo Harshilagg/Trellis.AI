@@ -8,13 +8,13 @@ from collections.abc import Set
 from datetime import date, datetime
 from enum import StrEnum
 from typing import Annotated, Any, Literal
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 from pydantic import Field, field_validator, model_validator
 
 from trellis_core.config.logs import SECRET_SHAPES
 from trellis_core.domain.cases import Frozen
-from trellis_core.domain.enums import Verdict
+from trellis_core.domain.enums import CheckCategory, Verdict
 from trellis_core.targets._traces import TRACE_KEY
 
 
@@ -168,6 +168,16 @@ class TargetInput(Frozen):
     system_prompt: str | None = None
     context: str | None = None
     store_traces: bool = True
+    # Called once before a run, so every run finds the same data. A path, or a full address.
+    reset_url: str | None = Field(default=None, max_length=2000)
+    reset_method: Literal["POST", "GET", "PUT", "PATCH", "DELETE"] = "POST"
+
+    @field_validator("reset_url")
+    @classmethod
+    def _reset_address(cls, url: str | None) -> str | None:
+        if url is None or (url.startswith("/") and not url.startswith("//")):
+            return url
+        return cls._plain_url(url)
 
     @field_validator("url")
     @classmethod
@@ -188,7 +198,8 @@ class TargetInput(Frozen):
 
     @model_validator(mode="after")
     def _complete(self) -> TargetInput:
-        text = f"{self.url} {self.request_template} {self.system_prompt} {self.context}"
+        parts = (self.url, self.reset_url, self.request_template, self.system_prompt, self.context)
+        text = " ".join(map(str, parts))
         if SECRET_SHAPES.search(text):
             raise ValueError("this contains something like a key; put it in the key field instead")
         if self.request_format is RequestFormat.OPENAI:
@@ -208,6 +219,16 @@ class TargetInput(Frozen):
             if getattr(self, slot) and slot not in slots:
                 raise ValueError(f"{slot} is set, but request_template has no {{{slot}}} slot")
         return self
+
+    @property
+    def reset_address(self) -> str | None:
+        """The full address of the reset, if there is one."""
+        return urljoin(self.url, self.reset_url) if self.reset_url else None
+
+    @property
+    def reset_in_words(self) -> str:
+        """The reset without its query, which may hold something private."""
+        return f"{self.reset_method} {(self.reset_address or '').split('?')[0]}"
 
     def has_slot(self, slot: str) -> bool:
         """Whether this part of a request reaches the system."""
@@ -508,6 +529,15 @@ class Score(Frozen):
     high: float | None
 
 
+class CategoryScore(Frozen):
+    """How the checks of one category went. An answer counts once, with all its checks of it."""
+
+    category: CheckCategory
+    score: Score  # skipped = has a check, but nothing could decide it
+    # what stopped the skipped ones: no AI grader in this run, or no steps from the system
+    needs: list[Literal["ai_grader", "steps"]] = Field(default_factory=list)
+
+
 class SubjectScore(Frozen):
     """One target or model in a run."""
 
@@ -515,6 +545,9 @@ class SubjectScore(Frozen):
     overall: Score
     by: dict[str, dict[str, Score]]  # task, subsector, language, difficulty, behaviour
     latency_p50_ms: float | None = None
+    categories: list[CategoryScore] = Field(default_factory=list)  # always all of them, in order
+    # answers whose AI grader gave one verdict for several points, as in runs before categories
+    not_split: int = 0
 
 
 class Results(Frozen):
@@ -533,6 +566,8 @@ class GradeView(Frozen):
     outcome: Verdict
     reason: str
     optional: bool = False  # never decides the verdict
+    category: CheckCategory | None = None
+    point: str = ""  # what the AI grader was asked
 
 
 class CaseView(Frozen):
@@ -552,6 +587,7 @@ class CaseView(Frozen):
     transcript: list[dict[str, str]] | None = None
     trace: dict[str, Any] | None = None
     tags: dict[str, str] = Field(default_factory=dict)
+    categories: dict[CheckCategory, Verdict] = Field(default_factory=dict)
 
 
 class Flip(Frozen):
@@ -578,6 +614,8 @@ class RunComparison(Frozen):
     p_value: float
     gap_is_real: bool
     in_words: str
+    # the AI grader worked differently in the two runs, so a change can come from the grading
+    graded_differently: bool = False
 
 
 class HistoryPoint(Frozen):

@@ -80,6 +80,14 @@ export default async function SystemOverview({ params }: SystemProps) {
               <dt>Key</dt>
               <dd>{target.has_key ? 'Saved' : 'None'}</dd>
             </div>
+            {target.reset_url && (
+              <div>
+                <dt>Reset before each run</dt>
+                <dd>
+                  {target.reset_method} {target.reset_url}
+                </dd>
+              </div>
+            )}
             <div>
               <dt>Requests left today</dt>
               <dd>

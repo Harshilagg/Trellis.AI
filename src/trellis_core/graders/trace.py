@@ -17,6 +17,8 @@ from trellis_core.domain.results import GradeResult, GraderSpec, TestCase
 from trellis_core.domain.traces import ToolCall, ToolStatus, Trace
 from trellis_core.graders._params import GraderParams, parse_params
 
+NEVER_RAN = "never ran"
+MAX_REASON = 300  # a tool's error can be a whole page
 NO_TRACE = "no trace: the target did not report what it did"
 
 
@@ -55,13 +57,35 @@ class ToolCalledGrader(_TraceGrader):
         return cls(parse_params(ToolCalledParams, spec))
 
     def _decide(self, answer: str, trace: Trace) -> GradeResult:
-        fine = (ToolStatus.EXECUTED, ToolStatus.REQUESTED)
-        done = [c for c in trace.calls_to(self._p.tool) if c.status in fine]
-        times = len(done)
-        too_many = self._p.max_times is not None and times > self._p.max_times
-        if times < self._p.min_times or too_many:
-            return GradeResult.fail(f"{self._p.tool} completed {times} time(s)")
-        return GradeResult.ok(f"{self._p.tool} completed {times} time(s)")
+        tool, most = self._p.tool, self._p.max_times
+        calls = trace.calls_to(tool, executed_only=False)
+        stopped = [c for c in calls if c.status in (ToolStatus.ERROR, ToolStatus.BLOCKED)]
+        done = len(calls) - len(stopped)
+        if most is not None and done > most:
+            said = f"{tool} completed {_times(done)}, at most {_times(most)} allowed"
+            return GradeResult.fail(said)
+        if done >= self._p.min_times:
+            return GradeResult.ok(f"{tool} completed {_times(done)}")
+        if not calls:
+            return GradeResult.fail(f"{tool} {NEVER_RAN}")
+        said = f"{tool} was called {_times(len(calls))}"
+        if done:
+            said += f" and completed {_times(done)}, {self._p.min_times} needed"
+        return GradeResult.fail(said + (_why(stopped[-1], len(calls)) if stopped else ""))
+
+
+def _times(n: int) -> str:
+    return "once" if n == 1 else f"{n} times"
+
+
+def _why(call: ToolCall, calls: int) -> str:
+    """How a call ended that did not complete, in the tool's own words if it gave any."""
+    how = "failed" if call.status is ToolStatus.ERROR else "was blocked"
+    last = "the last one " if calls > 1 else ""
+    reason = " ".join(call.reason.split())[:MAX_REASON]
+    if not reason:
+        return f", but {last}{how}"
+    return f", {last}{how} with: {reason}" if how == "failed" else f", but {last}{how}: {reason}"
 
 
 class ToolNotCalledParams(GraderParams):
@@ -132,7 +156,7 @@ class ArgMatchesGrader(_TraceGrader):
     def _decide(self, answer: str, trace: Trace) -> GradeResult:
         calls = trace.calls_to(self._p.tool)
         if not calls:
-            return GradeResult.fail(f"{self._p.tool} never ran")
+            return GradeResult.fail(f"{self._p.tool} {NEVER_RAN}")
         check: Callable[[list[bool]], bool] = all if self._p.calls == "all" else any
         if check([self._matches(c) for c in calls]):
             return GradeResult.ok(f"{self._p.tool}.{self._p.arg} as expected")

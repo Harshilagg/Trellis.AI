@@ -7,9 +7,11 @@ from collections import defaultdict
 from collections.abc import Sequence
 from typing import Any, Literal
 
+from trellis_app.domain.client_cases import JUDGE, ORIGIN, as_before_points
 from trellis_app.domain.errors import Conflict, Invalid, NotFound
 from trellis_app.domain.models import (
     CaseView,
+    CategoryScore,
     Context,
     Flip,
     GradeView,
@@ -26,10 +28,11 @@ from trellis_app.domain.models import (
 from trellis_app.ports import ClientStore
 from trellis_app.services.audit import Audit
 from trellis_core.domain.cases import TestCase
-from trellis_core.domain.enums import Verdict
+from trellis_core.domain.enums import CheckCategory, Verdict
 from trellis_core.domain.reports import RunManifest, RunReport, RunSummary, Stats
 from trellis_core.domain.results import CaseResult
 from trellis_core.ports.evaluation import Clock, Reporter
+from trellis_core.stats.categories import Check, by_category, category_stats, checks
 from trellis_core.stats.comparison import flip_p_value
 from trellis_core.stats.scoring import summarize_run
 
@@ -85,7 +88,8 @@ class ResultService:
 
     def summary(self, ctx: Context, run_id: str) -> Results:
         """Pass rates, overall and by tag. Works while a run is going."""
-        run, summary = self._summary(ctx, run_id)
+        run, cases, results, manifest = self._load(ctx, run_id)
+        summary = summarize_run(manifest, results, {i: c.metadata for i, c in cases.items()})
         return Results(
             run_id=run.id,
             complete=self._store.job(ctx.workspace_id, run_id).state is JobState.DONE,
@@ -100,6 +104,7 @@ class ResultService:
                         if key in TAGS
                     },
                     latency_p50_ms=t.latency_p50_ms,
+                    **_categories(cases, [r for r in results if r.target == t.target]),
                 )
                 for t in summary.targets
             ],
@@ -123,8 +128,8 @@ class ResultService:
         self, ctx: Context, before: str, after: str, subject: str | None = None
     ) -> RunComparison:
         """Which cases were fixed or broken, and whether chance could explain the gap."""
-        a_run, a_cases, a_results, _ = self._load(ctx, before)
-        b_run, b_cases, b_results, _ = self._load(ctx, after)
+        a_run, a_cases, a_results, a_made = self._load(ctx, before)
+        b_run, b_cases, b_results, b_made = self._load(ctx, after)
         a_name, b_name = _pair(a_run, b_run, subject)
         a, b = _verdicts(a_results, a_name), _verdicts(b_results, b_name)
         same = [i for i in a_cases if i in b_cases and _asks(a_cases[i]) == _asks(b_cases[i])]
@@ -150,6 +155,7 @@ class ResultService:
             gap_is_real=p < SIGNIFICANT,
             in_words=f"{points:+.1f} points: {len(fixed)} fixed, {len(broken)} broken. "
             f"{verdict} (p = {p:.3f}).",
+            graded_differently=a_made.judge != b_made.judge,
         )  # fmt: skip
 
     def history(
@@ -197,6 +203,7 @@ class ResultService:
                     case_contexts={i: c.context for i, c in cases.items()},
                     case_metadata=data,
                     method=method,
+                    checked=_checked(cases, results),
                 )
             ).content
         else:
@@ -224,11 +231,11 @@ class ResultService:
                         "case_id": r.case_id,
                         "subject": r.target,
                         "repeat": r.repeat,
-                        "reason": g.result.reason,
+                        "reason": c.reason or c.point,
                     }
                     for r in results
-                    for g in r.grades
-                    if g.optional and g.result.passed is False
+                    for c in _checks(cases[r.case_id], r)
+                    if c.optional and c.passed is False
                 ],
                 "method": method,
             }
@@ -255,7 +262,49 @@ class ResultService:
 
 def _asks(case: TestCase) -> dict[str, Any]:
     """What makes two cases the same test. Context may differ: it belongs to the release."""
-    return case.model_dump(mode="json", exclude={"context", "metadata"})
+    asks = case.model_dump(mode="json", exclude={"context", "metadata", "graders"})
+    return {**asks, "graders": as_before_points(case.graders)}
+
+
+def _checks(case: TestCase, result: CaseResult) -> list[Check]:
+    """A sample case's rubric asks for its facts. An old one of a client mixed several things."""
+    whole = None if case.metadata.get("origin") == ORIGIN else CheckCategory.ACCURACY
+    return checks(case.graders, result.grades, whole)
+
+
+def _categories(cases: dict[str, TestCase], results: Sequence[CaseResult]) -> dict[str, Any]:
+    """The category fields of a SubjectScore."""
+    found = [_checks(cases[r.case_id], r) for r in results]
+    needs: dict[CheckCategory, set[str]] = defaultdict(set)
+    for its_checks in found:
+        verdicts = by_category(its_checks)
+        for c in its_checks:
+            if c.category is None or c.passed is not None or c.optional or c.unsure:
+                continue
+            if verdicts[c.category] is Verdict.SKIPPED:
+                needs[c.category].add("ai_grader" if c.grader == JUDGE else "steps")
+    return {
+        "categories": [
+            CategoryScore(category=category, score=score(stats), needs=sorted(needs[category]))
+            for category, stats in category_stats(results, found).items()
+        ],
+        "not_split": sum(
+            any(c.category is None and c.passed is not None for c in its) for its in found
+        ),
+    }
+
+
+def _checked(
+    cases: dict[str, TestCase], results: Sequence[CaseResult]
+) -> dict[str, dict[str, Stats]]:
+    """Category -> subject -> counts, for a report."""
+    out: dict[str, dict[str, Stats]] = {category.value: {} for category in CheckCategory}
+    for subject in dict.fromkeys(r.target for r in results):
+        its = [r for r in results if r.target == subject]
+        stats = category_stats(its, [_checks(cases[r.case_id], r) for r in its])
+        for category, counted in stats.items():
+            out[category.value][subject] = counted
+    return out
 
 
 def _pair(a: Run, b: Run, subject: str | None) -> tuple[str, str]:
@@ -286,6 +335,7 @@ def _view(case: TestCase, r: CaseResult) -> CaseView:
     quotes: list[str] = []
     if isinstance(source, dict):
         quotes = source.get("quotes") or ([source["quote"]] if source.get("quote") else [])
+    found = _checks(case, r)
     outcome = {True: Verdict.PASSED, False: Verdict.FAILED, None: Verdict.SKIPPED}
     return CaseView(
         case_id=r.case_id, subject=r.target, repeat=r.repeat, verdict=r.verdict,
@@ -295,16 +345,17 @@ def _view(case: TestCase, r: CaseResult) -> CaseView:
         answer=r.answer, error=r.error,
         grades=[
             GradeView(
-                grader=g.grader, outcome=outcome[g.result.passed], reason=g.result.reason,
-                optional=g.optional,
+                grader=c.grader, outcome=outcome[c.passed], reason=c.reason,
+                optional=c.optional, category=c.category, point=c.point,
             )
-            for g in r.grades
+            for c in found
         ],
         transcript=[{"role": m.role.value, "content": m.content} for m in r.transcript]
         if r.transcript
         else None,
         trace=r.trace.model_dump(mode="json") if r.trace else None,
         tags={k: str(case.metadata[k]) for k in TAGS if case.metadata.get(k)},
+        categories=by_category(found),
     )  # fmt: skip
 
 
@@ -324,6 +375,10 @@ def _method(run: Run, manifest: RunManifest, state: JobState) -> list[str]:
         "are cases the system did not answer because it was unavailable (no connection, a "
         "timeout, or HTTP 408, 429, 502, 503 or 504). Those are listed separately.",
         "Optional points are reported, but never fail a case.",
+        "Each check belongs to one category. An answer counts in a category if one of its required "
+        "checks there was decided, and passes there if none of them failed.",
+        "Grounding is checked against the reference passage of the case, not against what the "
+        "system retrieved. Language is checked by the letters used, not by the words.",
         "The margin of error is a 95% Wilson interval: with other cases of the same kind, the "
         "pass rate would usually fall inside it.",
         f"Case set {run.fingerprint}: scores are directly comparable only within one set.",

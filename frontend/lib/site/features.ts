@@ -5,13 +5,13 @@ export const TODAY = [
   'Run the public sample cases for Indian banking, payments, lending and insurance',
   'Check wording, meaning, refusals, clarifying questions, and the tools an agent uses',
   'See a likely range beside every score, and every failed answer with the reason',
+  'See scores by category: accuracy, grounding, completeness, retrieval, policy, safety and language',
   'Compare two releases: what was fixed, what broke, and whether it could be chance',
   'Export HTML and JSON reports',
   'Do all of it from a script, through the API',
 ];
 export const BUILDING = [
   'Compare hosted models with your own model keys',
-  'Scores by category, such as accuracy, grounding and policy',
   'A review queue, where a person confirms or overrules a verdict',
   'Ready-made sets of checks for support bots and tool-using agents',
 ];

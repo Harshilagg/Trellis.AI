@@ -22,7 +22,7 @@ export function Trail({ trace }: { trace: components['schemas']['PlaygroundReply
   if (!trace) return null;
   const retrieved = (trace.retrieved ?? []) as string[];
   const calls = (trace.tool_calls ?? []) as Call[];
-  const models = (trace.model_calls ?? []) as { model: string; output?: string }[];
+  const models = (trace.model_calls ?? []) as { model?: string; output?: string }[];
   if (!retrieved.length && !calls.length && !models.length) return null;
   return (
     <details className="reply">
@@ -36,7 +36,7 @@ export function Trail({ trace }: { trace: components['schemas']['PlaygroundReply
         ))}
         {models.map((m, n) => (
           <li key={`m${n}`}>
-            <b>Asked the model {m.model}</b>
+            <b>Asked the model{m.model && m.model !== 'unknown' ? ` ${m.model}` : ''}</b>
             {m.output && <p>{m.output}</p>}
           </li>
         ))}

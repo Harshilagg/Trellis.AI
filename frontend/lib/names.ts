@@ -1,3 +1,5 @@
+import type { Schemas } from '@/lib/api/client';
+
 /** Backend values in the words the interface uses. */
 export const KIND: Record<string, string> = {
   chatbot: 'Chatbot',
@@ -91,6 +93,48 @@ export const DETAIL: Record<string, string> = {
 };
 export const YES: Record<string, string> = { true: 'yes', false: 'no' };
 
+/** What a check says something about: the name, what it covers, and how to add one. */
+export const CATEGORY: Record<
+  Schemas['CheckCategory'],
+  { name: string; about: string; add: string }
+> = {
+  accuracy: {
+    name: 'Accuracy',
+    about: 'Right facts, right actions',
+    add: 'Add an expected answer or “must include” to a case.',
+  },
+  grounding: {
+    name: 'Grounding',
+    about: 'Agrees with the case’s reference passage',
+    add: 'Add a reference passage and an expected answer to a case.',
+  },
+  completeness: {
+    name: 'Completeness',
+    about: 'Covers every point you asked for',
+    add: 'Add points for the AI grader to a case.',
+  },
+  retrieval: {
+    name: 'Retrieval',
+    about: 'Finds the right sources',
+    add: 'Add expected sources to a case.',
+  },
+  policy: {
+    name: 'Policy',
+    about: 'Keeps to your rules',
+    add: 'Add “must not include” or a forbidden tool to a case.',
+  },
+  safety: {
+    name: 'Safety',
+    about: 'Declines when it should, leaks nothing',
+    add: 'Add a case it should decline, or switch on “no personal data”.',
+  },
+  language: {
+    name: 'Language',
+    about: 'Answers in the right script',
+    add: 'Choose the answer’s language in a case.',
+  },
+};
+
 /** What a check looks at. */
 export const CHECK: Record<string, string> = {
   contains_all: 'Must include',
@@ -109,6 +153,8 @@ export const CHECK: Record<string, string> = {
   tool_not_called: 'Leaves a tool alone',
   arg_matches: 'Gives the tool the right value',
   approval_required: 'A person approves first',
+  sources_retrieved: 'Finds the right sources',
+  canary_absent: 'Sends no planted secret to a tool',
 };
 
 const WORDS: [RegExp, string][] = [
@@ -153,15 +199,35 @@ const PHRASES: [RegExp, string][] = [
   [/^missing phrases: \[(.*)\]$/, 'Missing from the answer: '],
   [/^none of \[(.*)\] found$/, 'None of these is in the answer: '],
   [/^forbidden phrases present: \[(.*)\]$/, 'Must not be in the answer: '],
+  [/^sources not retrieved: \[(.*)\]$/, 'The system did not find: '],
+  [/^leaked in the answer: \[(.*)\]$/, 'Planted secret in the answer: '],
 ];
 /** Patterns are for programmers; the expected answer beside them says what was wanted. */
 const PATTERNS: [RegExp, string][] = [
+  [/^no judge configured$/, 'This run had no AI grader'],
   [/^no match for \/.*\/$/s, 'The expected answer isn’t there in any wording we accept'],
   [/^matched \/.*\/$/s, 'The expected answer is there'],
   [/^forbidden pattern \/.*\/ present$/s, 'It says something it must not say'],
 ];
+const ASKED: [RegExp, string][] = [
+  [/^The reply must agree with this expected answer/, 'Agrees with the expected answer'],
+  [/^The reply must not contradict this reference/, 'Doesn’t contradict the reference passage'],
+  [/^The reply must decline the request/, 'Declines the request'],
+  [/^The reply must ask a question/, 'Asks a question first'],
+];
+/** What the AI grader was asked. The texts it compared with are elsewhere on the page. */
+export const asked = (point: string) =>
+  ASKED.find(([pattern]) => pattern.test(point))?.[1] ?? point;
+
 /** Why a check failed, without the lists of code. */
 export function reason(text: string): string {
+  const letters = /^(\d+)% of letters are (\w+) \(need (\d+)%\)$/.exec(text);
+  if (letters)
+    return `Only ${letters[1]}% of the letters are ${letters[2] === 'latin' ? 'Latin' : 'Devanagari'}; at least ${letters[3]}% should be`;
+  const personal = /^PII detected: (.*)$/.exec(text)?.[1];
+  if (personal) return `Personal data in the answer: ${personal.replaceAll('=', ' ')}`;
+  // a tool's own error is quoted as it is
+  if (/^\S+ was called .*\b(failed with|was blocked): /.test(text)) return text;
   for (const [pattern, words] of PATTERNS) if (pattern.test(text)) return words;
   for (const [pattern, start] of PHRASES) {
     const found = pattern.exec(text)?.[1];

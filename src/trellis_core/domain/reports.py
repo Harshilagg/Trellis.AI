@@ -113,6 +113,7 @@ class RunReport(Frozen):
     case_contexts: dict[str, list[str]] = Field(default_factory=dict)
     case_metadata: dict[str, dict[str, Any]] = Field(default_factory=dict)
     method: list[str] = Field(default_factory=list)  # how it was tested, one point per line
+    checked: dict[str, dict[str, Stats]] = Field(default_factory=dict)  # category -> target
 
 
 class RenderedReport(Frozen):

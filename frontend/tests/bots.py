@@ -11,12 +11,21 @@ PASSAGE = {"id": "refunds#2", "text": "Refunds take 5 days."}
 class Bot(BaseHTTPRequestHandler):
     """A few systems, one for each path."""
 
+    resets = 0
+
     def do_GET(self) -> None:
         """Say that the tests can start."""
         self._send(200, {"up": True})
 
+    def do_PUT(self) -> None:
+        """A reset that doesn't work."""
+        self._send(500, {"error": "no"})
+
     def do_POST(self) -> None:
         """Answer as the system at this path."""
+        if self.path == "/reset":
+            Bot.resets += 1
+            return self._send(200, {"ok": True})
         body = json.loads(self.rfile.read(int(self.headers["content-length"])))
         question = body.get("question", "")
         if self.path == "/locked" and self.headers.get("authorization") != "Bearer right-key-123":
@@ -27,6 +36,14 @@ class Bot(BaseHTTPRequestHandler):
             time.sleep(2)
         if self.path == "/unclear":
             return self._send(200, {"said": "Hello from the desk", "note": "Served with care"})
+        if self.path == "/agent":
+            said = {"error": "Already on that flight."}
+            steps = [
+                {"type": "model_call"},
+                {"type": "tool_call", "name": "quote_change", "arguments": {"flight": "SKL104"}},
+                {"type": "tool_result", "name": "quote_change", **said},
+            ]
+            return self._send(200, {"reply": f"Resets: {Bot.resets}", "steps": steps})
         if "html" in question:
             return self._send(200, {"reply": "<img src=x onerror=alert(1)><b>bold</b>"})
         steps = [

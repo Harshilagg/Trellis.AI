@@ -29,6 +29,10 @@ class Unavailable(AppError):
     """Something Trellis needs can't be reached right now."""
 
 
+class ResetFailed(RunAbort):
+    """The client's system could not be put back to its starting state, so nothing was asked."""
+
+
 class TargetDown(RunAbort):
     """The client's system failed several times in a row, so the run stops asking it."""
 

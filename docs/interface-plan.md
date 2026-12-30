@@ -92,7 +92,7 @@ Only what works today is shown. The API for all of it exists, except where the l
 
 **Trellis datasets** holds only "BFSI India sample v0 (30)", the public sample from B7. Pools are never named.
 
-**Left out until its backend exists,** without a placeholder: category panels, check templates, overruling an
+**Left out until its backend exists,** without a placeholder: check templates, overruling an
 answer, the "declined" label, and adding your own models. **Review** therefore starts with cases waiting for
 a decision. Answers that need a person join it with B2.
 
@@ -230,7 +230,7 @@ section 4. **coming soon**: a labelled description only.
 Each change is a service function, an endpoint and tests. Address names keep "targets" and "packs", so
 existing scripts go on working; only the interface uses the plain names.
 
-### B1. Categories
+### B1. Categories (built)
 
 - `GraderSpec` gets a `category`: accuracy, grounding, completeness, retrieval, policy, safety or
   language. It is left out of the stored form when unset, so existing hashes stay the same.
@@ -432,7 +432,7 @@ compose.yaml  docker/
 | 4 | **Connect what works:** Datasets, Dataset, Edit case, Review, Runs, New run, Results, One answer, Compare, Models, Playground, Reports, Settings | done |
 | **Stop** | screenshots and test results; wait for "continue" | |
 | 5 | Remove `trellis_web`, the old pages on port 8600. The API stays there | done |
-| 6 | B1, B2, B3: categories, outcomes, overrules, templates | |
+| 6 | B1, B2, B3: categories, outcomes, overrules, templates | B1 done, B2 and B3 next |
 | 7 | B8, B9: your own models, new report sections; repeat the demo RAG run end to end | |
 | 8 | **A score you can trust:** kinds of failure, "doesn't know" cases, repeats, better Compare (S1 to S5) | proposed |
 | 9 | **More kinds of test:** conversations, agent checks, variations, speed, India safety set (S6 to S10) | proposed |
@@ -576,15 +576,15 @@ Compare doesn't call the weak agent better. The stored runs keep 66.7% and 73.3%
 |---|---|---|---|
 | S14 | Agreement with people | the calculation, on the command line | "Check the grader": agreement in %, by category, and the biggest disagreements; on Models and in reports |
 | S15 | "A or B better?" | nothing | both orders are asked; if they disagree, it is a tie |
-| S16 | Nobody grades itself | the prompt version is stored with each run | New run refuses a model as its own grader; the version is shown |
+| S16 | Nobody grades itself | New run already refuses a grader of the same maker as a model in the run; the prompt version is stored | a connected system may say which model it uses; the version is shown |
 
 - **S14 needs a random sample.** The review queue holds only the hard cases, so agreement on it alone would look too low. The user also
   decides 30 random answers **without seeing the grader's verdict**. The two figures are shown apart, with the number of cases.
   Agreement belongs to one model and one prompt version, and starts again when either changes.
 - **S15** is shown beside the score and never changes it. It takes 2 requests per case, which the estimate includes.
-- **S16 is possible today:** `gpt-oss-120b` is both the AI grader and a model on offer in Compare models. The refusal compares the model, not
-  only the name or provider. For a connected system Trellis can't know the model, so the connection page asks, optionally. This
-  one is small, and I suggest doing it with step 6 instead of waiting.
+- **S16 is mostly there.** A run in Compare models is refused if the AI grader and a model have the same maker (found on 29 December
+  2026; an earlier version of this plan said it wasn't). For a connected system Trellis can't know the model, so the connection
+  page will ask, optionally.
 
 ### Step 12: how teams ship
 

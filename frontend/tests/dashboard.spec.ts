@@ -37,7 +37,7 @@ async function connect(name: string, path: string) {
   await page.goto('/evals/systems/new');
   await page.getByLabel('Name', { exact: true }).fill(name);
   await page.getByLabel('Custom JSON').check();
-  await page.getByLabel('Address').fill(BOT + path);
+  await page.getByLabel('Address', { exact: true }).fill(BOT + path);
 }
 const save = () => page.getByRole('button', { name: 'Save and test connection' }).click();
 
@@ -99,7 +99,7 @@ test('a refused key is explained, then replaced', async () => {
   await save();
   await expect(page.getByText('key was refused')).toBeVisible();
   await good();
-  await expect(page.getByLabel('Address')).toHaveValue(`${BOT}/locked`); // nothing typed is lost
+  await expect(page.getByLabel('Address', { exact: true })).toHaveValue(`${BOT}/locked`); // nothing typed is lost
   expect(await page.content()).not.toContain('wrong-key-123');
   await page.getByLabel('Key', { exact: true }).fill('right-key-123');
   await save();
@@ -400,6 +400,183 @@ test('settings: a token is shown once, and the data rules are saved', async () =
   await button('Revoke').click();
   await expect(page.getByText('CI', { exact: true })).toHaveCount(0);
   expect((await me()).status()).toBe(401);
+});
+
+test('seven categories show what kind of check failed', async () => {
+  await page.goto('/evals/datasets');
+  await page.getByLabel('New dataset').fill('Seven checks');
+  await button('Create dataset').click();
+  const checks = {
+    must_include: ['5 days'],
+    must_not_include: ['guaranteed'],
+    expected_answer: '5 days',
+    reference: 'Refunds take 5 days.',
+    rubric: ['Says to wait'],
+    no_personal_data: true,
+  };
+  const good1 = { expected_sources: ['refunds#2'], answer_language: 'en' };
+  const bad1 = { expected_sources: ['fees#9'], answer_language: 'hi' };
+  await page.getByLabel('CSV or JSONL file').setInputFiles({
+    name: 'cases.jsonl',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      [
+        { id: 'right', question: 'Do refunds take 5 days?', ...checks, ...good1 },
+        { id: 'wrong', question: 'Is it guaranteed? Call 98765 43210', ...checks, ...bad1 },
+      ]
+        .map((c) => JSON.stringify(c))
+        .join('\n'),
+    ),
+  });
+  await button('Upload').click();
+  await expect(
+    page
+      .getByText(
+        'Counts for accuracy, grounding, completeness, retrieval, policy, safety, language',
+      )
+      .first(),
+  ).toBeVisible();
+  await good();
+  await page.goto('/evals/review');
+  await button('Accept all 2').click();
+  await page.goto('/evals/datasets');
+  await page.getByRole('link', { name: 'Seven checks' }).click();
+
+  // the new checks are kept when a case is edited, and one is moved
+  await page.getByRole('link', { name: 'Edit wrong' }).click();
+  await expect(page.getByLabel('Expected sources')).toHaveValue('fees#9');
+  await expect(page.getByLabel('The answer’s language')).toHaveValue('hi');
+  await expect(page.getByLabel('no personal data')).toBeChecked();
+  await good();
+  await page.getByText('Which category each check counts for').click();
+  await page.locator('#category_must_include').selectOption('Completeness');
+  await button('Save and accept').click();
+  await page.getByRole('link', { name: 'Edit wrong' }).click();
+  await expect(page.locator('#category_must_include')).toHaveValue('completeness');
+  await page.locator('#category_must_include').selectOption('Accuracy (usual)');
+  await button('Save and accept').click();
+
+  await page.getByRole('link', { name: 'New run' }).click();
+  await page.getByLabel('Support bot').check();
+  await run('seven');
+  await button('Start the run').click();
+  await expect(page.getByRole('heading', { name: 'What was checked' })).toBeVisible({
+    timeout: 40_000,
+  });
+  await expect(page.getByRole('heading', { name: 'Score', exact: true })).toBeVisible({
+    timeout: 20_000,
+  });
+  const card = (name: string) => page.locator('.category', { hasText: name });
+  await expect(page.locator('.category')).toHaveCount(7);
+  for (const name of ['Accuracy', 'Retrieval', 'Policy', 'Safety', 'Language'])
+    await expect(card(name)).toContainText('1 of 2 passed, 1 failed');
+  for (const name of ['Grounding', 'Completeness']) {
+    await expect(card(name)).toContainText('Not checked');
+    await expect(card(name)).toContainText('needs the AI grader');
+    await expect(card(name)).not.toContainText('0%');
+  }
+  await good();
+
+  await card('Retrieval').click();
+  await expect(page.getByRole('heading', { name: 'Answers: retrieval' })).toBeVisible();
+  await expect(card('Retrieval')).toHaveAttribute('aria-current', 'true');
+  await expect(page.getByText('The system did not find: “fees#9”')).toBeVisible();
+  await expect(page.getByText('Must not be in the answer')).toHaveCount(0); // that is policy
+  await good();
+  await page.getByRole('link', { name: 'Passed (1)' }).click();
+  await expect(page.getByRole('link', { name: 'Do refunds take 5 days?' })).toBeVisible();
+  await page.getByRole('link', { name: 'Show all categories' }).click();
+  await page.getByRole('link', { name: 'Is it guaranteed?' }).click();
+  await expect(page.getByRole('row', { name: /Must not include.*Policy/ })).toBeVisible();
+  await expect(page.getByRole('row', { name: /Says to wait.*Completeness/ })).toBeVisible();
+  await good();
+  // a run without some checks says how to add them
+  await page.goto('/evals/runs');
+  await page
+    .getByRole('link', { name: /Support bot/ })
+    .last()
+    .click();
+  await expect(card('Language')).toContainText('No checks yet');
+});
+
+test('an agent is reset before a run, and its tools are explained', async () => {
+  await connect('Booking agent', '/agent');
+  await expect(page.getByLabel('Reset address')).toBeHidden(); // under Advanced for a chatbot
+  await page.getByLabel('What it is').selectOption('MCP agent');
+  await expect(page.getByText('Reset before each run (recommended)')).toBeVisible();
+  await page.getByLabel('Reset address').fill('/broken-reset');
+  await page.getByLabel('Reset method').selectOption('PUT');
+  await page.getByText('Advanced').click();
+  await page.getByLabel('Steps location').fill('$.steps');
+  await save();
+  await expect(page.getByText('Connected', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Reset address')).toHaveValue('/broken-reset');
+  await expect(page.getByLabel('Reset method')).toHaveValue('PUT');
+  await expect(page.getByLabel('What it is')).toHaveValue('mcp');
+  await good();
+
+  await page.goto('/evals/datasets');
+  await page.getByLabel('New dataset').fill('Bookings');
+  await button('Create dataset').click();
+  const args = { pnr: 'VL8J2X', flight: 'SKL104' };
+  await page.getByLabel('CSV or JSONL file').setInputFiles({
+    name: 'cases.jsonl',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify({
+        id: 'move',
+        question: 'Move me to SKL104',
+        must_include: ['Resets: 1'],
+        expected_tools: [
+          { tool: 'quote_change', arguments: { flight: 'SKL104' } },
+          { tool: 'change_flight', arguments: args },
+        ],
+      }),
+    ),
+  });
+  await button('Upload').click();
+  await expect(page.getByText('Counts for accuracy').first()).toBeVisible();
+  await page.goto('/evals/review');
+  await button('Accept all 1').click();
+  await page.goto('/evals/datasets');
+  await page.getByRole('link', { name: 'Bookings' }).click();
+  await page.getByRole('link', { name: 'New run' }).click();
+  await page.getByLabel('Booking agent').check();
+  await run('agent');
+  await expect(page.getByText(/is reset before the first question/)).toBeVisible();
+  await good();
+  await button('Start the run').click();
+  await expect(page.getByText(/could not be reset, so no question was asked/)).toBeVisible({
+    timeout: 40_000,
+  });
+  await good();
+  const address = page.url();
+
+  await page.goto('/evals/systems');
+  await page.getByRole('link', { name: 'Booking agent' }).click();
+  await expect(page.getByText('PUT /broken-reset')).toBeVisible();
+  await page.getByRole('link', { name: 'Change' }).click();
+  await page.getByLabel('Reset address').fill('/reset');
+  await page.getByLabel('Reset method').selectOption('POST');
+  await save();
+  await expect(page.getByText('Connected', { exact: true })).toBeVisible();
+  await page.goto(address);
+  await page.getByRole('button', { name: /Resume/ }).click();
+  await expect(page.getByRole('heading', { name: 'Score', exact: true })).toBeVisible({
+    timeout: 40_000,
+  });
+  await page.getByRole('link', { name: 'Move me to SKL104' }).click();
+  await expect(
+    page.getByText('quote_change was called once, failed with: Already on that flight.'),
+  ).toBeVisible();
+  await expect(
+    page.getByText('change_flight never ran, so its 2 argument checks were skipped'),
+  ).toBeVisible();
+  await expect(page.getByText('change_flight never ran')).toHaveCount(1);
+  await expect(page.getByText('Resets: 1').first()).toBeVisible();
+  await page.getByText('Steps the system took').click();
+  await expect(page.getByText('Asked the model', { exact: true })).toBeVisible();
+  await good();
 });
 
 test('no page of Evals mentions or links to Security', async () => {

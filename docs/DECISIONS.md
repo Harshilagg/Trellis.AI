@@ -207,3 +207,14 @@ Short record of choices made while building Trellis Evals, and why.
 94. **"Trellis datasets" is the one place where a screen shows the name** (user decision, 2026-12-29). See 86.
 95. **The old pages on port 8600 are gone** (user decision, 2026-12-29). That port serves only the API and its reference.
     What only their tests checked is now checked through the API (`tests/app/test_api.py`), and `python-multipart` went too.
+96. **Seven categories say what kind of check failed** (user decision, 2026-12-29). A check's category comes from its type
+    unless the case moves it. Only a moved check stores its category, so old fingerprints stay valid.
+97. **The AI grader of the app answers point by point** (`judge_points_v1`). A required point it is unsure about leaves the
+    case "not checked", never passed. `trellis evals` keeps `judge_v1`, so its cache and scores don't change.
+98. **Old runs keep their one verdict.** It can't be split, so it is in no category, and the page says so. An old and a new
+    run can still be compared, with a warning that the grading differs.
+99. **Finding no passages fails retrieval; not reporting any is "not checked".** Silence is not evidence.
+100. **A system can be reset before each run** (user decision, 2026-12-30). It is optional, and recommended for agents. A failed
+    reset stops the run before any question. It is not repeated while a run has answers, since it would undo what they did.
+101. **A tool that never ran is one failed line** (user decision, 2026-12-30). Lines are joined when they are shown, not when
+    they are graded, so no score changes and older runs read better too.

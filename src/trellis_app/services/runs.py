@@ -184,19 +184,27 @@ class RunService:
         subjects = len(plan.models) or 1
         if plan.target is not None:
             t = plan.target
+            asked = requests + (t.reset_url is not None)
             used = self._store.requests_today(ctx.workspace_id, t.id, self._clock.now())
             left = max(0, t.daily_request_cap - used)
             lines.append(
                 RequestEstimate(
                     name=t.name, purpose="target",
-                    requests=requests, left_today=left, daily_limit=t.daily_request_cap,
-                    days=days_needed(requests, left, t.daily_request_cap),
+                    requests=asked, left_today=left, daily_limit=t.daily_request_cap,
+                    days=days_needed(asked, left, t.daily_request_cap),
                 )
             )  # fmt: skip
             if t.environment is Environment.PRODUCTION:
-                warnings.append(f"{t.name} is a production system: it gets {requests} requests")
+                warnings.append(f"{t.name} is a production system: it gets {asked} requests")
             if t.kind in ACTS:
                 warnings.append(f"{t.name} can act: use test accounts, not real customers' data")
+                if not t.reset_url:
+                    warnings.append(
+                        f"{t.name} keeps what earlier runs changed, so scores can differ: set "
+                        '"Reset before each run" in its connection settings'
+                    )
+            if t.reset_url:
+                warnings.append(f"{t.name} is reset before the first question: {t.reset_in_words}")
         judge = plan.judge
         planned = [(m, requests, "model") for m in plan.models]
         if judge is not None and judged:

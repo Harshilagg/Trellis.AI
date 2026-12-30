@@ -9,7 +9,8 @@ from typing import Any
 
 from trellis_core.domain.enums import Verdict
 from trellis_core.domain.reports import RunReport, Stats, TargetSummary
-from trellis_core.domain.results import CaseResult
+from trellis_core.domain.results import CaseResult, GraderOutcome
+from trellis_core.stats.categories import Check, fold_never_ran
 from trellis_core.stats.scoring import BREAKDOWN_KEYS
 
 MAX_FAILURES_SHOWN = 200
@@ -160,8 +161,7 @@ def failures(report: RunReport) -> list[FailureView]:
             input=report.case_inputs.get(r.case_id, ""),
             context=report.case_contexts.get(r.case_id, []),
             answer=r.answer if r.answer is not None else "",
-            failed=[(g.grader, g.result.reason) for g in r.failed_grades()]
-            or [("target", r.error or "")],
+            failed=_failed(r) or [("target", r.error or "")],
             expected=expected_answer(report.case_metadata.get(r.case_id, {})),
             quotes=source_quotes(report.case_metadata.get(r.case_id, {})),
         )
@@ -172,6 +172,12 @@ def failures(report: RunReport) -> list[FailureView]:
     return rows[:MAX_FAILURES_SHOWN]
 
 
+def _failed(result: CaseResult) -> list[tuple[str, str]]:
+    """(grader, reason) of each failed check, with one line for a tool that never ran."""
+    lines = [Check(g.grader, None, False, g.result.reason) for g in result.failed_grades()]
+    return [(c.grader, c.reason) for c in fold_never_ran(lines)]
+
+
 def not_answered(report: RunReport) -> list[CaseResult]:
     """Results without an answer because the target was unavailable; they are not in any rate."""
     return [r for r in report.results if r.verdict is Verdict.NOT_ANSWERED]
@@ -179,12 +185,14 @@ def not_answered(report: RunReport) -> list[CaseResult]:
 
 def optional_missed(report: RunReport) -> list[tuple[CaseResult, str]]:
     """(result, reason) for each optional check that was missed. It never fails a case."""
-    return [
-        (r, g.result.reason)
-        for r in report.results
-        for g in r.grades
-        if g.optional and g.result.passed is False
-    ]
+    return [(r, reason) for r in report.results for g in r.grades for reason in _missed_reasons(g)]
+
+
+def _missed_reasons(grade: GraderOutcome) -> list[str]:
+    points = grade.result.points
+    if points is not None:
+        return [p.reason or p.point for p in points if not p.required and p.passed is False]
+    return [grade.result.reason] if grade.optional and grade.result.passed is False else []
 
 
 CHART_WIDTH = 720

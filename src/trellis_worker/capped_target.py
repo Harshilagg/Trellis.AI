@@ -15,6 +15,16 @@ from trellis_core.ports.evaluation import Target as EngineTarget
 MAX_FAILURES = 5  # attempts in a row
 
 
+def count_request(store: WorkerStore, target: Target, clock: Clock) -> None:
+    """Take one request from the daily limit, or stop the run until there is one."""
+    now = clock.now()
+    limit = target.daily_request_cap
+    free_at = store.count_request(target.workspace_id, target.id, now, limit)
+    if free_at is not None:
+        wait = (free_at - now).total_seconds()
+        raise DailyCapReached(target.name, wait, why=f"your limit of {limit}")
+
+
 class CappedTarget:
     """Counts every attempt before it is sent, as the cost guard does for models."""
 
@@ -41,12 +51,7 @@ class CappedTarget:
                 f"{self.name} failed {MAX_FAILURES} times in a row: {self._last}",
                 unavailable=self._unavailable,
             )
-        now = self._clock.now()
-        t = self._target
-        free_at = self._store.count_request(t.workspace_id, t.id, now, t.daily_request_cap)
-        if free_at is not None:
-            wait = (free_at - now).total_seconds()
-            raise DailyCapReached(self.name, wait, why=f"your limit of {t.daily_request_cap}")
+        count_request(self._store, self._target, self._clock)
         try:
             response = await self._inner.send(request)
         except TargetError as exc:

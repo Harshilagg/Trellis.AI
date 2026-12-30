@@ -8,6 +8,60 @@ import { saveSystem, type SystemState, type Values } from '@/lib/systems';
 import { Field, Submit } from './form';
 import { TestResult } from './test-result';
 
+/** Always in view for a system that can change things; others find it under Advanced. */
+function Reset({
+  address,
+  setAddress,
+  method,
+  setMethod,
+  advised,
+}: {
+  address: string;
+  setAddress: (address: string) => void;
+  method: string;
+  setMethod: (method: string) => void;
+  advised: boolean;
+}) {
+  return (
+    <fieldset>
+      <legend>Reset before each run{advised ? ' (recommended)' : ' (optional)'}</legend>
+      <p className="hint" id="reset-about">
+        {advised &&
+          'This system can change things, so one run can affect the next. A reset lets every run start from the same data. '}
+        It is called once before a run’s first question, and the run stops if it fails. Testing the
+        connection doesn’t call it. Use it only on a test copy, because it may delete data.
+      </p>
+      <div className="pair">
+        <Field
+          label="Reset address"
+          name="reset_address"
+          hint="A path such as /reset, or a full address."
+        >
+          <input
+            id="reset_address"
+            name="reset_address" // not "reset": that would hide form.reset(), which React calls
+            defaultValue={address}
+            onChange={(e) => setAddress(e.target.value)}
+            aria-describedby="reset_address-hint reset-about"
+          />
+        </Field>
+        <Field label="Reset method" name="reset_method">
+          <select
+            id="reset_method"
+            name="reset_method"
+            defaultValue={method}
+            onChange={(e) => setMethod(e.target.value)}
+          >
+            {['POST', 'PUT', 'PATCH', 'DELETE', 'GET'].map((m) => (
+              <option key={m}>{m}</option>
+            ))}
+          </select>
+        </Field>
+      </div>
+    </fieldset>
+  );
+}
+
 function Fields({
   values: v,
   hasKey,
@@ -18,6 +72,13 @@ function Fields({
   test: SystemState['test'];
 }) {
   const [custom, setCustom] = useState(v.format === 'custom');
+  // these fields keep a default value: React resets the form after saving, which a menu with a
+  // fixed value does not survive
+  const [kind, setKind] = useState(v.kind);
+  const [address, setAddress] = useState(v.reset_address ?? '');
+  const [method, setMethod] = useState(v.reset_method ?? 'POST');
+  const acts = kind === 'agent' || kind === 'mcp';
+  const reset = <Reset {...{ address, setAddress, method, setMethod, advised: acts }} />;
   const places = custom ? (test?.answer_places ?? []) : [];
   return (
     <>
@@ -26,7 +87,12 @@ function Fields({
           <input id="name" name="name" defaultValue={v.name} maxLength={100} required />
         </Field>
         <Field label="What it is" name="kind">
-          <select id="kind" name="kind" defaultValue={v.kind}>
+          <select
+            id="kind"
+            name="kind"
+            defaultValue={v.kind}
+            onChange={(e) => setKind(e.target.value)}
+          >
             {['chatbot', 'rag', 'agent', 'mcp', 'model'].map((k) => (
               <option key={k} value={k}>
                 {KIND[k]}
@@ -146,6 +212,7 @@ function Fields({
           ))}
         </fieldset>
       )}
+      {acts && reset}
       <details open={test ? !test.ok && !places.length : false}>
         <summary>Advanced</summary>
         <div className="form">
@@ -240,6 +307,7 @@ function Fields({
               />
             </Field>
           </div>
+          {!acts && reset}
           <Field
             label="System prompt"
             name="system_prompt"

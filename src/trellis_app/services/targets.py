@@ -167,7 +167,8 @@ class TargetService:
         return max(0, target.daily_request_cap - used)
 
     def _check_host(self, data: TargetInput) -> None:
-        if urlsplit(data.url).hostname in self._provider_hosts:
+        addresses = [data.url, *([data.reset_address] if data.reset_address else [])]
+        if any(urlsplit(a).hostname in self._provider_hosts for a in addresses):
             raise Invalid(
                 "this provider is used here on free models only: choose one of the listed "
                 "models for the run instead of adding a target"

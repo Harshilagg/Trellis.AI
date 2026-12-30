@@ -8,7 +8,7 @@ import pytest
 
 from tests.app.conftest import CASE, PREFIX, TARGET, FakeLibrary, Trellis
 from trellis_app.container import AppContainer
-from trellis_app.domain.client_cases import ClientCase, graders_for, to_test_case
+from trellis_app.domain.client_cases import ClientCase, as_before_points, graders_for, to_test_case
 from trellis_app.domain.models import Context, Workspace
 from trellis_app.domain.redaction import clean, clean_text
 from trellis_core.config.logs import REDACTED
@@ -255,11 +255,16 @@ def test_optional_rubric_points(trellis: Trellis) -> None:
     plain = ClientCase.model_validate({"id": "x", "question": "q", "rubric": ["is polite"]})
     mixed = ["is polite", "optional: Points to care", {"point": "is short", "required": False}]
     case = ClientCase.model_validate({"id": "x", "question": "q", "rubric": mixed})
-    needed, extra = graders_for(case)
-    assert [needed] == graders_for(plain)  # old packs and their scores stay the same
-    assert extra.optional and not needed.optional
-    assert "Points to care" in extra.params["rubric"] and "is short" in extra.params["rubric"]
-    assert "polite" not in extra.params["rubric"] and "care" not in needed.params["rubric"]
+    [asked] = graders_for(case)
+    assert not asked.optional
+    assert [(p["point"], p["required"]) for p in asked.params["points"]] == [
+        ("is polite", True), ("Points to care", False), ("is short", False),
+    ]  # fmt: skip
+    needed, extra = as_before_points([asked])
+    assert [needed] == as_before_points(graders_for(plain))  # still the same question
+    assert extra["optional"] and "optional" not in needed
+    assert "Points to care" in extra["params"]["rubric"] and "is short" in extra["params"]["rubric"]
+    assert "polite" not in extra["params"]["rubric"] and "care" not in needed["params"]["rubric"]
     pack = trellis.post("/packs", {"name": "P"}, 201)["id"]
     only = {"id": "o", "question": "q", "rubric": ["Optional: a"]}
     report = trellis.upload(pack, only, {**only, "id": "p", "rubric": ["optional: "]})
@@ -269,7 +274,8 @@ def test_optional_rubric_points(trellis: Trellis) -> None:
     trellis.post(f"/packs/{pack}/upload?format=csv", content=csv)
     [stored] = trellis.get(f"/packs/{pack}/cases")
     assert stored["case"]["rubric"] == [
-        {"point": "right", "required": True}, {"point": "kind", "required": False},
+        {"point": "right", "required": True, "category": "completeness"},
+        {"point": "kind", "required": False, "category": "completeness"},
     ]  # fmt: skip
 
 
@@ -331,7 +337,7 @@ def test_graders_made_from_a_case() -> None:
     kinds = [g.type for g in graders_for(case)]
     assert kinds == ["not_contains", "tool_called", "arg_matches", "approval_required",
                      "tool_not_called", "llm_judge"]  # fmt: skip
-    rubric = graders_for(case)[-1].params["rubric"]
+    rubric = str(graders_for(case)[-1].params["points"])
     assert "ask a question" in rubric and "is polite" in rubric and "ref text" in rubric
 
 

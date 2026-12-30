@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from pydantic import Field, model_validator
+from pydantic import Field, SerializerFunctionWrapHandler, model_serializer, model_validator
 
 from trellis_core.domain.cases import (
     Frozen,
@@ -16,7 +16,7 @@ from trellis_core.domain.cases import (
     TestPack,
     ToolSpec,
 )
-from trellis_core.domain.enums import Category, Verdict
+from trellis_core.domain.enums import Category, CheckCategory, Verdict
 from trellis_core.domain.traces import Trace
 
 __all__ = [
@@ -45,12 +45,31 @@ SESSION_KEY = "session_id"  # request metadata: the same value in every turn of 
 JUDGE_ERROR_PREFIX = "judge error"  # start of the reason when a judge call failed
 
 
+class PointResult(Frozen):
+    """What a judge said about one point. passed=None means it could not tell."""
+
+    point: str
+    category: CheckCategory
+    required: bool = True
+    passed: bool | None
+    reason: str = ""
+
+
 class GradeResult(Frozen):
     """A grader's verdict. passed=None means skipped (excluded from pass rates)."""
 
     passed: bool | None
     score: float = Field(ge=0.0, le=1.0)
     reason: str = ""
+    points: list[PointResult] | None = None  # from a judge that was asked point by point
+
+    @model_serializer(mode="wrap")
+    def _omit_default(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """Write `points` only when there are any, so files of other results stay the same."""
+        data: dict[str, Any] = handler(self)
+        if self.points is None:
+            data.pop("points", None)
+        return data
 
     @classmethod
     def ok(cls, reason: str = "", score: float = 1.0) -> GradeResult:
@@ -110,11 +129,12 @@ class JudgeIdentity(Frozen):
 
 
 class JudgeRequest(Frozen):
-    """Input for an LLM judge: the case, the answer and the rubric to apply."""
+    """Input for an LLM judge: the case, the answer, and a rubric or separate points."""
 
     case: TestCase
     answer: str
-    rubric: str
+    rubric: str = ""
+    points: list[str] = Field(default_factory=list)  # each gets its own verdict
 
 
 class CaseResult(Frozen):
@@ -157,11 +177,18 @@ class CaseResult(Frozen):
         )
 
     @property
+    def unsure(self) -> bool:
+        """A judge read the answer, but could not decide a required point."""
+        return any(
+            g.result.passed is None and not g.optional and g.result.points for g in self.grades
+        )
+
+    @property
     def verdict(self) -> Verdict:
         """Errors and any failing required grader fail the case; all-skipped means skipped.
 
         An unavailable target is not an error of its answers: that case is not answered.
-        A case that has not failed but still awaits its judge is skipped, never passed.
+        A case that has not failed but awaits its judge, or left it unsure, is never passed.
         """
         if self.error is not None:
             return Verdict.NOT_ANSWERED if self.unavailable else Verdict.ERROR
@@ -172,7 +199,7 @@ class CaseResult(Frozen):
             return Verdict.SKIPPED
         if not all(decided):
             return Verdict.FAILED
-        return Verdict.SKIPPED if self.awaiting_judge else Verdict.PASSED
+        return Verdict.SKIPPED if self.awaiting_judge or self.unsure else Verdict.PASSED
 
     def failed_grades(self) -> list[GraderOutcome]:
         """Return only the required graders that explicitly failed."""

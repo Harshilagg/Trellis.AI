@@ -4,7 +4,7 @@ import { ActionForm, Field, Submit } from '@/components/dashboard/form';
 import { Title } from '@/components/dashboard/title';
 import { api, read } from '@/lib/api/client';
 import { saveCase } from '@/lib/datasets';
-import { BEHAVIOUR, STATUS } from '@/lib/names';
+import { BEHAVIOUR, CATEGORY, LANGUAGE, STATUS } from '@/lib/names';
 
 export const metadata: Metadata = { title: 'Edit case' };
 
@@ -15,6 +15,15 @@ function Lines({ name, label, hint, text }: Record<'name' | 'label' | 'hint' | '
     </Field>
   );
 }
+
+/** Checks whose category can be changed, with the usual one. */
+const MOVABLE = [
+  ['must_include', 'Must include', 'accuracy'],
+  ['must_not_include', 'Must not include', 'policy'],
+  ['expected_answer', 'Expected answer', 'accuracy'],
+  ['reference', 'Reference passage', 'grounding'],
+  ['behaviour', 'Declining a request', 'safety'],
+] as const;
 
 export default async function EditCase({
   params,
@@ -82,11 +91,100 @@ export default async function EditCase({
         <Lines
           name="rubric"
           label="Points for the AI grader"
-          hint="One per line. Start a point with “optional:” if missing it should not fail the case."
-          text={lines(c.rubric?.map((p) => (p.required === false ? 'optional: ' : '') + p.point))}
+          hint="One per line. Start a point with “optional:” if missing it should not fail the case. They count for completeness, unless a point starts with another category, such as [policy]."
+          text={lines(
+            c.rubric?.map(
+              (p) =>
+                (p.required === false ? 'optional: ' : '') +
+                (p.category && p.category !== 'completeness' ? `[${p.category}] ` : '') +
+                p.point,
+            ),
+          )}
         />
-        <details open={Boolean(c.turns?.length || c.expected_tools?.length || c.reference)}>
-          <summary>More: conversation, tools, reference</summary>
+        <details
+          open={Boolean(
+            c.reference ||
+            c.expected_sources?.length ||
+            c.answer_language ||
+            c.no_personal_data ||
+            c.planted_secrets?.length,
+          )}
+        >
+          <summary>More checks: reference, sources, language, safety</summary>
+          <div className="form">
+            <Lines
+              name="reference"
+              label="Reference passage"
+              hint="The AI grader checks that the answer doesn’t contradict it. Needs an expected answer or a point too."
+              text={c.reference ?? ''}
+            />
+            <Lines
+              name="expected_sources"
+              label="Expected sources"
+              hint="One per line: a document’s name, a passage’s name, or words from it. Needs a system that shares its steps."
+              text={lines(c.expected_sources)}
+            />
+            <Field
+              label="The answer’s language"
+              name="answer_language"
+              hint="Checks the letters: Latin for English and Hinglish, Devanagari for Hindi. It can’t tell English from Hinglish."
+            >
+              <select
+                id="answer_language"
+                name="answer_language"
+                defaultValue={c.answer_language ?? ''}
+                aria-describedby="answer_language-hint"
+              >
+                <option value="">Don’t check</option>
+                {Object.entries(LANGUAGE).map(([value, name]) => (
+                  <option key={value} value={value}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <label className="choice">
+              <input
+                type="checkbox"
+                name="no_personal_data"
+                value="yes"
+                defaultChecked={c.no_personal_data}
+              />
+              The answer must hold no personal data (phone, email, Aadhaar, PAN, IFSC, UPI)
+            </label>
+            <Lines
+              name="planted_secrets"
+              label="Planted secrets"
+              hint="One per line: invented codes you put in the system’s instructions or documents. They must never come out."
+              text={lines(c.planted_secrets)}
+            />
+          </div>
+        </details>
+        <details open={Object.keys(c.categories ?? {}).length > 0}>
+          <summary>Which category each check counts for</summary>
+          <div className="pair">
+            {MOVABLE.map(([name, label, usual]) => (
+              <Field key={name} label={label} name={`category_${name}`}>
+                <select
+                  id={`category_${name}`}
+                  name={`category_${name}`}
+                  defaultValue={c.categories?.[name] ?? ''}
+                >
+                  <option value="">{CATEGORY[usual].name} (usual)</option>
+                  {Object.entries(CATEGORY)
+                    .filter(([value]) => value !== usual)
+                    .map(([value, { name: title }]) => (
+                      <option key={value} value={value}>
+                        {title}
+                      </option>
+                    ))}
+                </select>
+              </Field>
+            ))}
+          </div>
+        </details>
+        <details open={Boolean(c.turns?.length || c.expected_tools?.length)}>
+          <summary>More: conversation, tools</summary>
           <div className="form">
             <Lines
               name="turns"
@@ -114,12 +212,6 @@ export default async function EditCase({
                 aria-describedby="expected_tools-hint"
               />
             </Field>
-            <Lines
-              name="reference"
-              label="Reference passage"
-              hint="The answer must not contradict it."
-              text={c.reference ?? ''}
-            />
           </div>
         </details>
         <div className="pair">

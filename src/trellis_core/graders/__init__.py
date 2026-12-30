@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from trellis_core.graders.language import LanguageIsGrader
 from trellis_core.graders.pii import NoPiiGrader
+from trellis_core.graders.sources import SourcesRetrievedGrader
 from trellis_core.graders.starts_with import StartsWithGrader
 from trellis_core.graders.structure import JsonValidGrader, MaxWordsGrader
 from trellis_core.graders.text import (
@@ -42,6 +43,7 @@ BUILTIN_GRADERS: list[tuple[str, GraderFactory]] = [
     ("language_is", LanguageIsGrader.from_spec),
     ("starts_with", StartsWithGrader.from_spec),
     # these read an agent's trace
+    ("sources_retrieved", SourcesRetrievedGrader.from_spec),
     ("tool_called", ToolCalledGrader.from_spec),
     ("tool_not_called", ToolNotCalledGrader.from_spec),
     ("arg_matches", ArgMatchesGrader.from_spec),

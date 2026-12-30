@@ -47,6 +47,8 @@ function toTarget(v: Values): Schemas['TargetInput'] | string {
     system_prompt: orNull(v.system_prompt),
     context: orNull(v.context),
     store_traces: v.steps === 'on',
+    reset_url: orNull(v.reset_address),
+    reset_method: (v.reset_method ?? 'POST') as Schemas['TargetInput']['reset_method'],
   };
 }
 

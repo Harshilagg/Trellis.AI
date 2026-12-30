@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { Categories } from '@/components/dashboard/categories';
 import { Filter, Pages } from '@/components/dashboard/filter';
 import { ActionForm, Submit } from '@/components/dashboard/form';
 import { Refresh } from '@/components/dashboard/refresh';
@@ -9,7 +10,7 @@ import { RangeBar, Score } from '@/components/ui/score';
 import { Outcome } from '@/components/ui/tag';
 import { api, read, type Schemas } from '@/lib/api/client';
 import { percent, plural, range, when, words } from '@/lib/format';
-import { LANGUAGE, OPEN, plain, reason } from '@/lib/names';
+import { asked, CATEGORY, LANGUAGE, OPEN, plain, reason } from '@/lib/names';
 import { one, paged, type QueryProps } from '@/lib/paging';
 import { runLabel } from '@/lib/run-label';
 import { makeReport } from '@/lib/runs';
@@ -160,12 +161,21 @@ function Breakdown({ subject, named }: { subject: Schemas['SubjectScore']; named
   );
 }
 
-const why = (c: Schemas['CaseView']) =>
+type Category = Schemas['CheckCategory'];
+/** What went wrong, each reason once. With a category, only its checks. */
+const why = (c: Schemas['CaseView'], category?: Category) =>
   c.error
     ? [plain(c.error)]
-    : (c.grades ?? [])
-        .filter((g) => g.outcome !== 'passed')
-        .map((g) => (g.optional ? 'Optional point: ' : '') + reason(g.reason));
+    : [
+        ...new Set(
+          (c.grades ?? [])
+            .filter((g) => g.outcome !== 'passed' && (!category || g.category === category))
+            .map(
+              (g) =>
+                (g.optional ? 'Optional point: ' : '') + (reason(g.reason) || asked(g.point ?? '')),
+            ),
+        ),
+      ];
 const short = (text: string, most = 220) =>
   text.length > most ? `${text.slice(0, most - 1)}…` : text;
 
@@ -190,14 +200,23 @@ export default async function RunResults({ params, searchParams }: SystemProps &
     : [null, [], []];
   const subjects = results?.subjects ?? [];
   const many = run.subjects.length > 1;
+  const named = one(query, 'category');
+  const category = named in CATEGORY ? (named as Category) : undefined;
+  // with a category, an answer's result is how it did there
+  const outcome = (c: Schemas['CaseView']) => (category ? c.categories?.[category] : c.verdict);
+  const chosen = answers.filter(outcome);
+  const kinds = Object.entries(SHOW).filter(([key]) => !category || key !== 'not_answered');
   const count = (key: string) =>
-    subjects.reduce((sum, s) => sum + (SHOW[key]?.count(s.overall) ?? 0), 0);
+    category
+      ? chosen.filter((c) => outcome(c) === key).length
+      : subjects.reduce((sum, s) => sum + (SHOW[key]?.count(s.overall) ?? 0), 0);
+  const only = category ? `category=${category}&` : '';
   const wanted = one(query, 'show');
   // the failures first: they are what a reader can act on
   const show = wanted in SHOW || wanted === 'all' ? wanted : count('failed') ? 'failed' : 'all';
   const list = paged(
-    answers.filter(
-      (c) => show === 'all' || c.verdict === show || (show === 'failed' && c.verdict === 'error'),
+    chosen.filter(
+      (c) => show === 'all' || outcome(c) === show || (show === 'failed' && outcome(c) === 'error'),
     ),
     one(query, 'page'),
   );
@@ -225,19 +244,33 @@ export default async function RunResults({ params, searchParams }: SystemProps &
           subjects.map((s) => (
             <Verdict key={s.subject} subject={s} complete={results?.complete ?? false} />
           ))}
+        {results?.subjects.some((s) => s.overall.decided + s.overall.skipped > 0) && (
+          <Categories
+            subjects={subjects}
+            chosen={category ?? ''}
+            href={(name) => `${base}?category=${name}#answers`}
+          />
+        )}
         {results && (
           <section className="panel stack" id="answers">
-            <h2>Answers</h2>
+            <div className="panel-head">
+              <h2>{category ? `Answers: ${CATEGORY[category].name.toLowerCase()}` : 'Answers'}</h2>
+              {category && (
+                <Link className="link" href={`${base}#answers`} scroll={false}>
+                  Show all categories
+                </Link>
+              )}
+            </div>
             <Filter
               label="Which answers to show"
               now={show}
               options={[
-                ...Object.entries(SHOW).map(([value, { name }]) => ({
+                ...kinds.map(([value, { name }]) => ({
                   value,
                   name: `${name} (${count(value)})`,
-                  href: `${base}?show=${value}`,
+                  href: `${base}?${only}show=${value}`,
                 })),
-                { value: 'all', name: `All (${answers.length})`, href: `${base}?show=all` },
+                { value: 'all', name: `All (${chosen.length})`, href: `${base}?${only}show=all` },
               ]}
             />
             {list.total ? (
@@ -262,10 +295,10 @@ export default async function RunResults({ params, searchParams }: SystemProps &
                         </td>
                         {many && <td>{c.subject}</td>}
                         <td>
-                          <Outcome verdict={c.verdict} />
+                          <Outcome verdict={outcome(c) ?? c.verdict} />
                         </td>
                         <td className="wide soft">
-                          {why(c).map((text, n) => (
+                          {why(c, category).map((text, n) => (
                             <p key={n}>{short(text)}</p>
                           ))}
                         </td>
@@ -277,7 +310,7 @@ export default async function RunResults({ params, searchParams }: SystemProps &
             ) : (
               <p className="soft">No answers with this result.</p>
             )}
-            <Pages list={list} href={(page) => `${base}?show=${show}&page=${page}`} />
+            <Pages list={list} href={(page) => `${base}?${only}show=${show}&page=${page}`} />
           </section>
         )}
         {subjects.map((s) => (

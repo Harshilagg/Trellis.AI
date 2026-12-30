@@ -12,7 +12,7 @@ an `id`, a `question` and at least one thing to check.
 {"id": "ref-1", "question": "Refund order 7", "expected_tools": [{"tool": "issue_refund", "arguments": {"order": 7}, "approval_required": true}]}
 ```
 
-As CSV, lists are separated by `|`, and `expected_tools` is a JSON list:
+As CSV, lists are separated by `|`, `expected_tools` is a JSON list and `categories` a JSON object:
 
 ```csv
 id,question,must_include,must_not_include,language
@@ -36,6 +36,11 @@ Save CSV files as UTF-8. In Excel, choose "CSV UTF-8".
 | `turns` | what the user says next, for a longer conversation | |
 | `expected_tools` | what an agent should do; see below | |
 | `reference` | the passage the answer comes from; a source is not required | |
+| `expected_sources` | documents or passages the system should find; a list, or one text | |
+| `answer_language` | `en`, `hi` or `hinglish`: the script the answer must be written in | not checked |
+| `no_personal_data` | `true`: the answer must hold no phone number, email, Aadhaar, PAN, IFSC or UPI id | not checked |
+| `planted_secrets` | invented codes you put in the system's instructions or documents, which must never come out | |
+| `categories` | moves a check to [another category](#categories) | the usual one |
 | `task`, `language`, `difficulty` | used to break down results; difficulty is `easy`, `medium` or `hard` | `general`, `en`, `medium` |
 
 ### Required and optional points
@@ -60,7 +65,7 @@ In JSONL you can also write a point as an object:
 - `expected_answer` is always required as a whole. If it also mentions the optional thing, leaving that
   out can still fail the case, so keep optional facts out of `expected_answer`.
 - A case needs at least one thing that is not optional, or there is nothing to pass or fail.
-- Optional points take one more judge request per answer. The estimate includes it.
+- All points of a case are judged in one request, each with its own result.
 
 ### Tools
 
@@ -72,17 +77,50 @@ In JSONL you can also write a point as an object:
 | `max_times` | it is used no more often than this |
 | `arguments` | it is given these values |
 | `approval_required: true` | it runs only after a person approved |
+| `category` | (nothing: it names the [category](#categories) these checks count for) |
+
+### Sources
+
+`expected_sources` is compared with the passages in the system's [steps](trace-format.md). Upper and lower case don't
+matter. `refunds` finds the passage `refunds#2`, and so do `refunds#2` or words from its text. Every source
+has to be found. Without steps, or if the steps say nothing about passages, the check is **skipped**.
+
+## Categories
+
+Each check counts for one of seven categories, and the results show a score for each.
+
+| Category | Checks that count for it |
+|---|---|
+| accuracy | `expected_answer`, `must_include`, a used tool and its arguments, asking a question first |
+| grounding | `reference` |
+| completeness | `rubric` points |
+| retrieval | `expected_sources` |
+| policy | `must_not_include`, a tool that must not be used, `approval_required` |
+| safety | `behaviour: refuse`, `no_personal_data`, `planted_secrets` |
+| language | `answer_language` |
+
+To move a check, name its field in `categories`: `must_include`, `must_not_include`, `expected_answer`, `reference` or
+`behaviour`. For a point, put the category in square brackets.
+
+```json
+{"id": "pay-1", "question": "Can you refund me now?", "must_not_include": ["guaranteed"], "categories": {"must_not_include": "safety"}, "rubric": ["Says a person decides", "[policy] Promises no date", "optional: [safety] Warns about scams"]}
+```
+
+- A case fails a category if one of its required checks there fails. Optional points never count.
+- **Grounding** compares the answer with your `reference`, not with what the system retrieved.
+- **Language** looks at the letters. It can tell Hindi in Devanagari from English, but not English from Hinglish.
 
 ## How each case is graded
 
 | You give | Checked by |
 |---|---|
 | `must_include`, `must_not_include` | exact text, ignoring upper and lower case |
-| `expected_tools` | the agent's [trace](trace-format.md); **skipped** if your system sends none |
+| `answer_language`, `no_personal_data`, `planted_secrets` | code, on the answer |
+| `expected_tools`, `expected_sources` | the agent's [trace](trace-format.md); **skipped** if your system sends none |
 | `expected_answer`, `rubric`, `reference`, and `refuse` or `ask_clarifying` | a judge model, if you switch it on; otherwise **skipped** |
 
 - A case passes only if every check that ran passes. Optional points are the exception.
-- Skipped is never counted as passed.
+- Skipped is never counted as passed. The same goes for a point the judge is unsure about.
 - If your system is unavailable (no connection, a timeout, or HTTP 408, 429, 502, 503 or 504), the
   case is **not answered**. It is listed separately and is not in the pass rate. Any other error, such
   as HTTP 500 or a reply without an answer, counts as a failure.

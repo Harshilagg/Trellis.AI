@@ -8,6 +8,7 @@ from typing import Any
 
 import httpx
 
+from trellis_app.domain.errors import ResetFailed
 from trellis_app.domain.models import (
     ACTS,
     SLOT,
@@ -46,12 +47,42 @@ def _to_core(template: Any) -> Any:
     return template
 
 
+def _key_header(target: Target, key: str | None) -> dict[str, str]:
+    if not key or not target.auth_header:
+        return {}
+    prefix = target.auth_prefix if target.auth_header.lower() == "authorization" else ""
+    return {target.auth_header: prefix + key}
+
+
+async def reset_system(target: Target, key: str | None, client: httpx.AsyncClient) -> None:
+    """Put a client's system back to its starting state. Anything but a 2xx reply is a failure."""
+    address = httpx.URL(target.reset_address or "")
+    own = httpx.URL(target.url)
+    same_place = (address.scheme, address.host, address.port) == (own.scheme, own.host, own.port)
+    try:
+        response = await client.request(
+            target.reset_method,
+            address,
+            headers=_key_header(target, key) if same_place else {},  # the key is for its owner only
+            follow_redirects=False,
+        )
+    except httpx.TimeoutException:
+        why = f"no reply within {target.timeout_s:.0f} seconds"
+    except (httpx.HTTPError, httpx.InvalidURL):
+        why = "can't reach this address"
+    else:
+        if response.is_success:
+            return
+        why = f"HTTP {response.status_code}"
+    raise ResetFailed(
+        f"{target.name} could not be reset, so no question was asked. {target.reset_in_words}: "
+        f'{why}. Check "Reset before each run" in the connection settings'
+    )
+
+
 def build_target(target: Target, key: str | None, client: httpx.AsyncClient) -> EngineTarget:
     """The engine's view of a client's system."""
-    headers: dict[str, str] = {}
-    if key and target.auth_header:
-        prefix = target.auth_prefix if target.auth_header.lower() == "authorization" else ""
-        headers[target.auth_header] = prefix + key
+    headers = _key_header(target, key)
     if target.request_format is RequestFormat.OPENAI:
         return OpenAICompatibleTarget(
             name=target.name,

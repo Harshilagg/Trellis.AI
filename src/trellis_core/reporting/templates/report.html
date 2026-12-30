@@ -125,7 +125,29 @@
     difference between those targets is not established at this sample size.</p>
   {% endif %}
 
-  <h2>Pass rate by category</h2>
+  {% if report.checked %}
+  <h2>What was checked</h2>
+  <p class="meta small">Each check belongs to one category. An answer counts once in each category it has checks for.</p>
+  <div class="scroll">
+    <table>
+      <thead><tr><th>Category</th>{% for t in targets %}<th>{{ t.target }}</th>{% endfor %}</tr></thead>
+      <tbody>
+      {% for name, by_target in report.checked.items() %}
+        <tr><td>{{ name | capitalize }}</td>
+        {% for t in targets %}
+          {% set s = by_target.get(t.target) %}
+          <td>{% if s and s.decided %}<span class="cell {{ heat(s.pass_rate) }}">{{ s.pass_rate | pct }} <small>{{ counts(s) }} · CI {{ s | ci }}{% if s.skipped %} · {{ s.skipped }} not checked{% endif %}</small></span>
+              {% elif s and s.skipped %}<span class="cell na">not checked ({{ s.skipped }})</span>
+              {% else %}<span class="cell na">no checks</span>{% endif %}</td>
+        {% endfor %}
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+
+  <h2>Pass rate by {{ "kind of case" if report.checked else "category" }}</h2>
   <div class="scroll">
     <table>
       <thead><tr><th>Category</th>{% for t in targets %}<th>{{ t.target }}</th>{% endfor %}</tr></thead>

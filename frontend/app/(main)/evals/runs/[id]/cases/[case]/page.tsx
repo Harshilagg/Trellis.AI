@@ -4,7 +4,7 @@ import { Trail } from '@/components/dashboard/trail';
 import { Outcome, Tag } from '@/components/ui/tag';
 import { api, read, type Schemas } from '@/lib/api/client';
 import { plural } from '@/lib/format';
-import { CHECK, plain, reason, sentence } from '@/lib/names';
+import { asked, CATEGORY, CHECK, plain, reason, sentence } from '@/lib/names';
 
 export const metadata: Metadata = { title: 'One answer' };
 const WHO: Record<string, string> = { user: 'User', assistant: 'System', system: 'Instructions' };
@@ -16,6 +16,7 @@ function Checks({ grades }: { grades: Schemas['GradeView'][] }) {
         <thead>
           <tr>
             <th scope="col">Check</th>
+            <th scope="col">Category</th>
             <th scope="col">Result</th>
             <th scope="col">Why</th>
           </tr>
@@ -23,10 +24,13 @@ function Checks({ grades }: { grades: Schemas['GradeView'][] }) {
         <tbody>
           {grades.map((g, n) => (
             <tr key={n}>
-              <td>
-                {CHECK[g.grader] ?? plain(g.grader.replaceAll('_', ' '))}
+              <td className={g.point ? 'wide' : undefined}>
+                {g.point
+                  ? asked(g.point)
+                  : (CHECK[g.grader] ?? plain(g.grader.replaceAll('_', ' ')))}
                 {g.optional && <span className="soft"> (optional)</span>}
               </td>
+              <td>{g.category ? CATEGORY[g.category].name : 'Several together'}</td>
               <td>
                 {g.optional && g.outcome === 'failed' ? (
                   <Tag icon="dash">Missed</Tag>

@@ -67,11 +67,14 @@ def merge_traces(traces: Sequence[Trace]) -> Trace | None:
     """One trace for a whole conversation: all calls in order, first and last state."""
     if not traces:
         return None
+    # left unset if no turn reported passages: "not reported" is not "found nothing"
+    reported = any("retrieved" in t.model_fields_set for t in traces)
+    passages = list(dict.fromkeys(d for t in traces for d in t.retrieved))
     return Trace(
         agent=traces[0].agent,
         model_calls=[c for t in traces for c in t.model_calls],
         tool_calls=[c for t in traces for c in t.tool_calls],
-        retrieved=list(dict.fromkeys(d for t in traces for d in t.retrieved)),
         state_before=traces[0].state_before,
         state_after=traces[-1].state_after,
+        **({"retrieved": passages} if reported else {}),
     )

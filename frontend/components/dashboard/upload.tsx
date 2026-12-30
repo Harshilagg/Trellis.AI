@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useActionState } from 'react';
 import { Notice } from '@/components/ui/notice';
 import { uploadCases, type UploadState } from '@/lib/datasets';
-import { plain } from '@/lib/names';
+import { CATEGORY, plain } from '@/lib/names';
 import { Field, Submit } from './form';
 
 const EXAMPLE = `id,question,must_include,expected_answer,behaviour
@@ -100,6 +100,12 @@ export function Upload({ id, first }: { id: string; first: boolean }) {
                           {r.graded_on?.map((g) => (
                             <p key={g}>{plain(g)}</p>
                           ))}
+                          {!!r.categories?.length && (
+                            <p>
+                              Counts for{' '}
+                              {r.categories.map((c) => CATEGORY[c].name.toLowerCase()).join(', ')}
+                            </p>
+                          )}
                         </td>
                       </tr>
                     ))}

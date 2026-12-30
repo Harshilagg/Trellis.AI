@@ -4,7 +4,7 @@ import json
 
 import httpx
 
-from tests.app.conftest import CASE, Trellis
+from tests.app.conftest import CASE, Trellis, grade_points
 from trellis_app.domain.errors import Unavailable
 
 
@@ -82,14 +82,17 @@ async def test_breakdowns_have_a_score_for_each_tag(trellis: Trellis) -> None:
 async def test_a_missed_optional_point_is_reported_and_does_not_fail(trellis: Trellis) -> None:
     t = trellis
     t.allow_groq()
-    t.network.judge_reply = lambda body: json.dumps(
-        {"passed": False, "score": 0, "reason": "no customer care"}
-        if "Judge only the points below" in body["messages"][1]["content"]
-        else {"passed": True, "score": 1, "reason": "fine"}
-    )
+    t.network.judge_reply = grade_points("Points on", reason="no customer care")
     pack = t.add_pack({"id": "c", "question": "q", "rubric": ["Is right", "optional: Points on"]})
     target = t.add_target()["id"]
     run = await t.finished(target_id=target, client_pack={"pack_id": pack}, judge=True)
     [case] = t.get(f"/runs/{run}/cases")
     assert case["verdict"] == "passed"
-    assert "no customer care" in json.dumps(case["grades"])
+    needed, extra = case["grades"]
+    assert (needed["outcome"], needed["optional"]) == ("passed", False)
+    assert (extra["outcome"], extra["optional"]) == ("failed", True)
+    assert extra["point"] == "Points on" and extra["reason"] == "no customer care"
+    assert len(t.network.models) == 1  # both kinds of point in one request
+    made = t.post(f"/runs/{run}/reports", {"format": "json"}, 201)
+    report = json.loads(t.http.get(f"/api/v1/reports/{made['id']}/download").text)
+    assert [m["reason"] for m in report["optional_missed"]] == ["no customer care"]

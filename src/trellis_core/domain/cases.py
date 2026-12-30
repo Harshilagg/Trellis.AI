@@ -13,7 +13,7 @@ from pydantic import (
     model_serializer,
 )
 
-from trellis_core.domain.enums import Category, Role
+from trellis_core.domain.enums import Category, CheckCategory, Role
 
 
 class Frozen(BaseModel):
@@ -46,13 +46,16 @@ class GraderSpec(Frozen):
     type: str = Field(min_length=1)
     params: dict[str, Any] = Field(default_factory=dict)
     optional: bool = False
+    category: CheckCategory | None = None  # None = the usual one (stats/categories.py)
 
     @model_serializer(mode="wrap")
     def _omit_default(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        """Write `optional` only when set, so hashes of all other graders stay the same."""
+        """Write `optional` and `category` only when set, so other graders keep their hashes."""
         data: dict[str, Any] = handler(self)
         if not self.optional:
             data.pop("optional", None)
+        if self.category is None:
+            data.pop("category", None)
         return data
 
 

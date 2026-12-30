@@ -7,7 +7,7 @@ from collections.abc import Iterable
 from typing import Any
 
 from trellis_core.config.logs import REDACTED, redact
-from trellis_core.domain.results import CaseResult
+from trellis_core.domain.results import JUDGE_ERROR_PREFIX, CaseResult, GradeResult
 
 MORE_SHAPES = re.compile(
     r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"  # AWS
@@ -45,15 +45,22 @@ def redact_result(result: CaseResult, secrets: Iterable[str] = ()) -> CaseResult
         data[field] = clean(data[field], secrets)
     for grade in data["grades"]:
         grade["result"]["reason"] = clean(grade["result"]["reason"], secrets)
+        for point in grade["result"].get("points") or []:
+            point["reason"] = clean(point["reason"], secrets)
     return CaseResult.model_validate(data)
 
 
 def blank_answers(result: CaseResult, note: str) -> CaseResult:
     """Only the verdict: no answer, trace or reason, since a reason can quote the answer."""
-    grades = [
-        g.model_copy(update={"result": g.result.model_copy(update={"reason": note})})
-        for g in result.grades
-    ]
+
+    def blank(grade: GradeResult) -> GradeResult:
+        points = grade.points and [p.model_copy(update={"reason": note}) for p in grade.points]
+        # a verdict that never came must still be seen as missing, or the score would change
+        missing = grade.reason.startswith(JUDGE_ERROR_PREFIX)
+        reason = f"{JUDGE_ERROR_PREFIX}: {note}" if missing else note
+        return grade.model_copy(update={"reason": reason, "points": points})
+
+    grades = [g.model_copy(update={"result": blank(g.result)}) for g in result.grades]
     return result.model_copy(
         update={
             "answer": None if result.answer is None else note,

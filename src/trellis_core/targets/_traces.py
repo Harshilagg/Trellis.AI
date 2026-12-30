@@ -39,7 +39,9 @@ def parse_trace(raw: Any, target_name: str) -> Trace | None:
             return _from_steps(raw)
         if isinstance(raw, Mapping) and "steps" in raw:
             extra = {k: v for k, v in raw.items() if k != "steps"}
-            return Trace.model_validate({**_from_steps(raw["steps"]).model_dump(), **extra})
+            return Trace.model_validate(
+                {**_from_steps(raw["steps"]).model_dump(exclude_unset=True), **extra}
+            )
         return Trace.model_validate(raw)
     except ValidationError as exc:
         where = ".".join(map(str, exc.errors()[0]["loc"]))
@@ -51,7 +53,7 @@ def parse_trace(raw: Any, target_name: str) -> Trace | None:
 def _from_steps(steps: Any) -> Trace:
     models: list[ModelCall] = []
     calls: list[dict[str, Any]] = []
-    retrieved: list[str] = []
+    retrieved: list[str] | None = None  # None = no step says what was retrieved
     for number, step in enumerate(steps, start=1):
         kind = step.get("type") if isinstance(step, Mapping) else None
         if kind == "model_call":
@@ -74,14 +76,14 @@ def _from_steps(steps: Any) -> Trace:
         elif kind == "tool_result":
             _attach(calls, step, number)
         elif kind == "retrieved":
-            retrieved += [_passage(p) for p in step.get("passages") or []]
+            retrieved = (retrieved or []) + [_passage(p) for p in step.get("passages") or []]
         else:
             raise ValueError(f"step {number} has unknown type {kind!r}")
     done = [{k: v for k, v in c.items() if k not in ("id", "open")} for c in calls]
     return Trace(
         model_calls=models,
         tool_calls=[ToolCall.model_validate(c) for c in done],
-        retrieved=retrieved,
+        **({} if retrieved is None else {"retrieved": retrieved}),
     )
 
 

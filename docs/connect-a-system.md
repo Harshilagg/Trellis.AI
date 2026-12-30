@@ -45,8 +45,24 @@ is sent as `Authorization: Bearer <key>`. Under Advanced you can change the head
   the playground count too.
 - **Use a test copy if you can.** A test sends real requests. An agent that can act may really send an email
   or issue a refund.
+- **Reset an agent before each run.** See below.
 - **Agents get each question once.** Other systems get one more try after an error.
 - **Five failures in a row stop a run,** so a system that is down isn't flooded.
+
+## Reset before each run
+
+An agent that can act changes its data: once a booking is moved, the next run finds it already moved, and the same
+question gets another answer. If your test copy can be put back to its starting state, enter the address for it, such as
+`POST /reset`. A path is taken from the address of your system; you can also give a full one.
+
+- It is called once, before the first question of a run. A run that is paused and goes on isn't reset again.
+- Any 2xx reply means it worked. Otherwise the run stops before asking anything and says why; fix it, then resume.
+- Your key is sent along only if the reset has the same host and port as your system.
+- It counts as one request of the daily limit. The estimate includes it.
+- Testing the connection and the playground never call it.
+- Cases of one run, and repeats, share the same data. Give each case its own booking or account.
+
+**Use it only on a test copy:** whatever the address deletes is gone.
 
 ## When the test fails
 

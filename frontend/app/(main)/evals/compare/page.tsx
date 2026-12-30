@@ -76,6 +76,12 @@ function Difference({ diff }: { diff: Schemas['RunComparison'] }) {
           `, ${diff.cases_left_out} left out because only one run has them, they changed, or they have no result`}
         .
       </Notice>
+      {diff.graded_differently && (
+        <Notice title="The AI grader worked differently in these two runs">
+          Another grader, or another way of asking it, was used. A changed result can come from the
+          grading, not from your system. Run the earlier release again to be sure.
+        </Notice>
+      )}
       <div className="cols">
         <section className="panel stack">
           <h2>Before: {diff.subject_before}</h2>
